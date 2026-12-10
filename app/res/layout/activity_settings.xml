@@ -1069,6 +1069,15 @@
             android:paddingStart="22dp"
             android:paddingEnd="22dp" />
 
+        <Button
+            android:id="@+id/btnSecurityCenter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="JARVIS SECURITY CENTER · ANTI-THEFT"
+            android:textColor="@color/cyan"
+            android:backgroundTint="@color/panel_light" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

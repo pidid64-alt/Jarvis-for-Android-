@@ -157,15 +157,9 @@ class SettingsActivity : Activity() {
         setupExternalActions()
         setupOpenWifi()
 
-        // Keep security controls within the existing settings screen and architecture.
-        val settingsScroll = findViewById<android.view.ViewGroup>(android.R.id.content)
-            .getChildAt(0) as? android.widget.ScrollView
-        (settingsScroll?.getChildAt(0) as? android.widget.LinearLayout)?.addView(
-            Button(this).apply {
-                text = "JARVIS SECURITY CENTER · ANTI-THEFT"
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, AntiTheftActivity::class.java)) }
-            }
-        )
+        findViewById<Button>(R.id.btnSecurityCenter).setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, AntiTheftActivity::class.java))
+        }
 
         findViewById<ImageView>(R.id.btnBack).setOnClickListener { finish() }
 
