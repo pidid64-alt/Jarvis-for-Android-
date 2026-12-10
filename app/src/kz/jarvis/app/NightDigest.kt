@@ -1,6 +1,7 @@
 package kz.jarvis.app
 
 import android.content.Context
+import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,6 +13,11 @@ import java.util.Locale
 /** Краткий локальный журнал уведомлений для утренней сводки (последняя ночь). */
 object NightDigest {
     private const val PREFS = "jarvis_night_digest"
+
+    fun hasNotificationAccess(context: Context): Boolean = try {
+        Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+            .orEmpty().split(':').any { it.contains(context.packageName) && it.contains("AutoReplyService") }
+    } catch (_: Exception) { false }
     private const val KEY_ITEMS = "items"
     private const val MAX_ITEMS = 250
 

@@ -497,7 +497,11 @@ class WakeWordService : Service() {
             val weather = Weather.fetch("Астана")
             val message = buildString {
                 append("Доброе утро, сэр. Ночной режим завершён. Микрофон был выключен. ")
-                if (notices.isEmpty()) append("Новых уведомлений за ночь не обнаружено. ")
+                if (notices.isEmpty()) {
+                    if (NightDigest.hasNotificationAccess(this@WakeWordService))
+                        append("Новых уведомлений за ночь не обнаружено. ")
+                    else append("Нет доступа к уведомлениям, поэтому сводку сообщений собрать не удалось. ")
+                }
                 else {
                     append("За ночь пришло ${notices.size} уведомлений. ")
                     notices.take(5).forEach { append(it).append(". ") }
