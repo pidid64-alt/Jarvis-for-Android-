@@ -11,8 +11,8 @@ android {
         applicationId = "kz.jarvis.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "2.9.6"
+        versionCode = 22
+        versionName = "2.9.7"
     }
 
     buildTypes {

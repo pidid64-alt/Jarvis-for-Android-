@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="21"
-    android:versionName="2.9.6">
+    android:versionCode="22"
+    android:versionName="2.9.7">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
@@ -27,6 +27,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- эффект «брони» для голоса (эхо поверх речи) -->
@@ -114,6 +115,17 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Явно включаемая пользователем защита от кражи; нужна для датчиков при погашенном экране. -->
+        <service
+            android:name=".AntiTheftService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled anti-theft motion monitoring while the device is locked" />
+        </service>
 
         <!-- Восстановление интернета через видимый публичный Wi‑Fi без пароля.
              На Android 10+ подключением управляет официальный механизм

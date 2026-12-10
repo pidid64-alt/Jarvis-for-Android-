@@ -104,28 +104,84 @@ class SensorMonitor(context: Context, private val onMotion: (MotionState) -> Uni
     }
 }
 
-/** Baseline API 26-34 settings. Android 15 last-authentication timestamps are not exposed by compile SDK 34. */
+/** UI for explicit anti-theft arming/disarming. */
 class AntiTheftActivity : Activity() {
-    private var monitor: SensorMonitor? = null
     private lateinit var status: TextView
+    private lateinit var armButton: Button
+    private val stateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) { renderState() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(32, 32, 32, 32) }
-        status = TextView(this).apply { textSize = 18f }
-        layout.addView(TextView(this).apply { text = "JARVIS SECURITY CENTER\n\nНа этой версии SDK достоверное определение метода разблокировки недоступно. Событие USER_PRESENT само по себе не считается доказательством."; textSize = 18f })
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+        }
+        layout.addView(TextView(this).apply {
+            text = "JARVIS ANTI-THEFT\n\nЗащита сработает при движении телефона, когда экран выключен. Для работы нужна постоянно активная служба; режим может расходовать заряд. Способ разблокировки Android приложению не сообщает."
+            textSize = 18f
+        })
+        status = TextView(this).apply { textSize = 17f; setPadding(0, 24, 0, 24) }
         layout.addView(status)
-        layout.addView(Button(this).apply { text = "Проверить датчики"; setOnClickListener { diagnostics() } })
-        layout.addView(Button(this).apply { text = "Включить мониторинг датчиков"; setOnClickListener {
-            monitor?.stop(); monitor = SensorMonitor(this@AntiTheftActivity) { state -> runOnUiThread { status.text = "Motion: $state" } }.also { it.start() }
-            status.text = "Мониторинг активен, пока экран настроек открыт. Для постоянной фоновой защиты требуется отдельная foreground-служба и явное включение."
-        } })
-        layout.addView(Button(this).apply { text = "Остановить"; setOnClickListener { monitor?.stop(); monitor = null; status.text = "Мониторинг остановлен" } })
+        armButton = Button(this).apply {
+            text = "Включить защиту"
+            setOnClickListener {
+                val intent = Intent(this@AntiTheftActivity, AntiTheftService::class.java)
+                    .setAction(AntiTheftService.ACTION_ARM)
+                try {
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+                    status.text = "Запускаю защиту… заблокируйте экран, чтобы поставить датчики на охрану."
+                } catch (_: Exception) {
+                    status.text = "Не удалось запустить защиту. Разрешите уведомления и повторите попытку."
+                }
+            }
+        }
+        layout.addView(armButton)
+        layout.addView(Button(this).apply {
+            text = "Отключить защиту / сирену"
+            setOnClickListener {
+                startService(Intent(this@AntiTheftActivity, AntiTheftService::class.java).setAction(AntiTheftService.ACTION_DISARM))
+                status.text = "Защита выключена"
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "Проверить датчики"
+            setOnClickListener {
+                val (a, g) = SensorMonitor(this@AntiTheftActivity) {}.available()
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                status.text = "Акселерометр: ${if (a) "доступен" else "нет"}\nГироскоп: ${if (g) "доступен" else "нет"}\nСейчас устройство заблокировано: ${km.isDeviceLocked}\nМетод разблокировки: Android не предоставляет его этому приложению"
+            }
+        })
         setContentView(layout)
+        renderState()
     }
-    private fun diagnostics() {
-        val (a, g) = SensorMonitor(this) {}.available()
-        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        status.text = "Accelerometer: ${if (a) "OK" else "недоступен"}\nGyroscope: ${if (g) "OK" else "недоступен"}\nУстройство заблокировано: ${km.isDeviceLocked}\nUnlock method: UNKNOWN (API level/build limitation)"
+
+    override fun onResume() {
+        super.onResume()
+        val filter = IntentFilter(AntiTheftService.ACTION_STATUS)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(stateReceiver, filter)
+        renderState()
     }
-    override fun onDestroy() { monitor?.stop(); super.onDestroy() }
+
+    override fun onPause() {
+        try { unregisterReceiver(stateReceiver) } catch (_: Exception) { }
+        super.onPause()
+    }
+
+    private fun renderState() {
+        val prefs = getSharedPreferences(AntiTheftService.PREFS, Context.MODE_PRIVATE)
+        val armed = prefs.getBoolean("armed", false)
+        val alarm = prefs.getBoolean("alarm", false)
+        val locked = prefs.getBoolean("locked", false)
+        status.text = when {
+            alarm -> "ТРЕВОГА: обнаружено движение! Отключите сирену кнопкой ниже."
+            !armed -> "Защита выключена"
+            locked -> "Защита включена: экран заблокирован, датчики активны"
+            else -> "Защита включена и ждёт блокировки экрана"
+        }
+        armButton.isEnabled = !armed
+    }
 }
