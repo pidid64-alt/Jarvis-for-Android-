@@ -173,6 +173,9 @@ class AutoReplyService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         try {
+            // Сохраняем доступные уведомления всех приложений для утренней сводки.
+            // Android может скрыть приватный текст по настройкам уведомлений.
+            NightDigest.record(this, sbn)
             onIncoming(sbn)
         } catch (e: Throwable) {
             // служба не должна падать из-за одного странного уведомления

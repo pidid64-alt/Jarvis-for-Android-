@@ -29,6 +29,7 @@ import android.speech.SpeechRecognizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.Calendar
 
 /**
  * Фоновая служба голосовой активации.
@@ -188,7 +189,17 @@ class WakeWordService : Service() {
     private var lastTrigger = 0L
     private var lastCallback = SystemClock.elapsedRealtime()
     private var snoozeUntil = 0L
+    private var nightModeActive = false
     private var errorStreak = 0
+
+    /** Ежедневно выключаем распознавание в 23:40 и возобновляем после 07:00. */
+    private val nightBoundary = object : Runnable {
+        override fun run() {
+            if (!running) return
+            updateNightMode()
+            scheduleNightBoundary()
+        }
+    }
 
     /**
      * Непрерывный диалог: после ответа Джарвис продолжает слушать следующую
@@ -304,6 +315,8 @@ class WakeWordService : Service() {
             tts = TtsController(this, { })
             tts?.enabled = Prefs.ttsOn(this)
             overlay = OverlayController(this)
+            updateNightMode()
+            scheduleNightBoundary()
             ui.postDelayed({ restartListening() }, 250)
             ui.postDelayed(watchdog, WATCHDOG_MS)
         }
@@ -318,6 +331,7 @@ class WakeWordService : Service() {
         running = false
         foregroundStarted = false
         ui.removeCallbacks(watchdog)
+        ui.removeCallbacks(nightBoundary)
         try { speech?.destroy() } catch (e: Exception) { }
         speech = null
         try { tone?.release() } catch (e: Exception) { }
@@ -439,6 +453,67 @@ class WakeWordService : Service() {
         } catch (e: Exception) { }
     }
 
+    // -------------------------------------------------------- ночной режим
+
+    private fun inNightWindow(now: Calendar = Calendar.getInstance()): Boolean {
+        val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        return minute >= 23 * 60 + 40 || minute < 7 * 60
+    }
+
+    private fun scheduleNightBoundary() {
+        ui.removeCallbacks(nightBoundary)
+        val now = Calendar.getInstance()
+        val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        val target = (Calendar.getInstance().apply {
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            if (minute < 7 * 60) set(Calendar.HOUR_OF_DAY, 7)
+            else if (minute < 23 * 60 + 40) {
+                set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 40)
+            } else {
+                add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 7)
+            }
+        }).timeInMillis
+        ui.postDelayed(nightBoundary, (target - System.currentTimeMillis()).coerceAtLeast(1_000L))
+    }
+
+    private fun updateNightMode() {
+        val shouldSleep = inNightWindow()
+        if (shouldSleep == nightModeActive) return
+        nightModeActive = shouldSleep
+        listenGen++
+        if (shouldSleep) {
+            try { speech?.cancel() } catch (_: Exception) { }
+            try { speech?.destroy() } catch (_: Exception) { }
+            speech = null
+            mode = Mode.WAKE
+            followUp = false
+            waitingFollowUp = false
+            notifyState("Ночной режим: микрофон выключен до 07:00")
+            return
+        }
+        // Будничная сводка не выдумывает услышанное: микрофон ночью выключен.
+        val notices = NightDigest.overnight(this)
+        Thread {
+            val weather = Weather.fetch("Астана")
+            val message = buildString {
+                append("Доброе утро, сэр. Ночной режим завершён. Микрофон был выключен. ")
+                if (notices.isEmpty()) append("Новых уведомлений за ночь не обнаружено. ")
+                else {
+                    append("За ночь пришло ${notices.size} уведомлений. ")
+                    notices.take(5).forEach { append(it).append(". ") }
+                    if (notices.size > 5) append("И ещё ${notices.size - 5}. ")
+                }
+                append(weather)
+                append(" Расписание автобусов у ЖК Арман кала проверяйте по Яндекс Картам: точные времена прибытия без доступного источника не озвучиваю.")
+            }
+            ui.post {
+                if (!running) return@post
+                notifyState("Ночной режим завершён — слушаю")
+                say(message) { if (running) restartListening(300) }
+            }
+        }.start()
+    }
+
     // ------------------------------------------------------------ слушание
 
     private fun snoozed(): Boolean {
@@ -483,6 +558,8 @@ class WakeWordService : Service() {
      */
     private fun restartListening(delay: Long = 300, recreate: Boolean = false) {
         if (!running) return
+        updateNightMode()
+        if (nightModeActive) return
         val gen = ++listenGen
         ui.postDelayed({
             if (!running || gen != listenGen) return@postDelayed
@@ -547,6 +624,11 @@ class WakeWordService : Service() {
     private val watchdog = object : Runnable {
         override fun run() {
             if (!running) return
+            updateNightMode()
+            if (nightModeActive) {
+                ui.postDelayed(this, 30 * 60_000L)
+                return
+            }
             if (snoozed()) {
                 // Во сне нет смысла будить watchdog каждые 12 секунд.
                 val remaining = (snoozeUntil - System.currentTimeMillis())
