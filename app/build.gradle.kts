@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "kz.jarvis.app"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "kz.jarvis.app"
