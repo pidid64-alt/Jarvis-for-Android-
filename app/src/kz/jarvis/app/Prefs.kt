@@ -7,6 +7,7 @@ object Prefs {
     private const val K_API = "api_key"           // легаси: ключ Gemini из версии 2.0
     private const val K_PROVIDER = "provider"
     private const val K_TTS = "tts_on"
+    private const val K_NEURAL_TTS = "neural_tts_on"
     private const val K_WAKE = "wake_on"
     private const val K_NOISE = "noise_suppressor"
     private const val K_ENERGY = "energy_mode"
@@ -100,6 +101,9 @@ object Prefs {
 
     fun ttsOn(c: Context): Boolean = sp(c).getBoolean(K_TTS, true)
     fun setTtsOn(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_TTS, v).apply()
+
+    fun neuralTtsOn(c: Context): Boolean = sp(c).getBoolean(K_NEURAL_TTS, false)
+    fun setNeuralTtsOn(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_NEURAL_TTS, v).apply()
 
     /** Голосовая активация по умолчанию включена: «Джарвис» должен работать всегда. */
     fun wakeOn(c: Context): Boolean = sp(c).getBoolean(K_WAKE, true)

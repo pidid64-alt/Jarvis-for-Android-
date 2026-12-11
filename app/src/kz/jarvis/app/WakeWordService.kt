@@ -666,7 +666,9 @@ class WakeWordService : Service() {
                     endFollowUpSession()
                 }
                 mode == Mode.COMMAND && !waitingFollowUp && idle > 18_000 -> {
-                    say("Не расслышал, сэр.") { backToWake() }
+                    // После вызова без команды молча прекращаем командную сессию
+                    // и возвращаемся к ожиданию ключевого слова.
+                    backToWake()
                 }
             }
             // микрофон выключили системным тумблером? Скажем об этом один раз
@@ -1054,7 +1056,7 @@ class WakeWordService : Service() {
                         // непрерывный диалог: тишина — просто слушаем дальше
                         restartListening(300)
                     } else {
-                        say("Не расслышал, сэр.") { backToWake() }
+                        backToWake()
                     }
                 } else {
                     try { speech?.stopListening() } catch (e: Exception) { }
@@ -1073,7 +1075,9 @@ class WakeWordService : Service() {
                     // а тихо ждём следующую реплику (сессию закроет watchdog)
                     restartListening(250)
                 } else {
-                    say("Не расслышал, сэр.") { backToWake() }
+                    // Нет речи после активации — сразу закрываем короткую
+                    // командную сессию без лишнего ответа вслух.
+                    backToWake()
                 }
                 return
             }

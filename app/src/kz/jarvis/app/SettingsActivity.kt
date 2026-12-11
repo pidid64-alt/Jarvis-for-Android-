@@ -56,6 +56,7 @@ class SettingsActivity : Activity() {
     private lateinit var spEmotion: Spinner
     private lateinit var tvEmotionDesc: TextView
     private lateinit var swVoiceFx: Switch
+    private lateinit var swNeuralTts: Switch
     private lateinit var swClaudeApp: Switch
     private lateinit var tvClaudeDesc: TextView
 
@@ -128,6 +129,7 @@ class SettingsActivity : Activity() {
         spEmotion = findViewById(R.id.spEmotion)
         tvEmotionDesc = findViewById(R.id.tvEmotionDesc)
         swVoiceFx = findViewById(R.id.swVoiceFx)
+        swNeuralTts = findViewById(R.id.swNeuralTts)
         swClaudeApp = findViewById(R.id.swClaudeApp)
         tvClaudeDesc = findViewById(R.id.tvClaudeDesc)
         swDialog = findViewById(R.id.swDialog)
@@ -857,6 +859,18 @@ class SettingsActivity : Activity() {
                 speakSample()
             }
         })
+
+        swNeuralTts.isChecked = Prefs.neuralTtsOn(this)
+        swNeuralTts.setOnCheckedChangeListener { _, checked ->
+            if (checked && Prefs.apiKey(this, Providers.byId("openai")).isBlank()) {
+                swNeuralTts.isChecked = false
+                Toast.makeText(this, "Для нейросетевого голоса добавь OpenAI API-ключ в настройках провайдера OpenAI", Toast.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
+            Prefs.setNeuralTtsOn(this, checked)
+            if (checked) Toast.makeText(this, "Ответы будут синтезироваться онлайн; текст отправляется OpenAI и может тарифицироваться", Toast.LENGTH_LONG).show()
+            speakSample()
+        }
 
         swVoiceFx.isChecked = Prefs.voiceFx(this)
         swVoiceFx.setOnCheckedChangeListener { _, checked ->
