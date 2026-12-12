@@ -137,7 +137,11 @@ class TtsController(
     private fun speakLocal(text: String, mood: Emotion.Mood?, onDone: () -> Unit) {
         if (!ready) { onDone(); return }
         if (appliedRevision != Voice.revision) refresh()
-        val plan = Emotion.plan(text, Prefs.voicePitch(ctx), Prefs.voiceRate(ctx), Prefs.expression(ctx), mood)
+        // Some TTS engines stop or reset their queue at sentence-final dots.
+        // Strip only full-stop runs for speech; keep the displayed/history text intact,
+        // and preserve decimal points such as 3.14.
+        val spoken = text.replace(Regex("\\.{1,}(?=\\s|[!?…]|$)"), "")
+        val plan = Emotion.plan(spoken, Prefs.voicePitch(ctx), Prefs.voiceRate(ctx), Prefs.expression(ctx), mood)
         val c = chain
         if (c == null || plan.isEmpty()) { onDone(); return }
         c.speak(plan)
