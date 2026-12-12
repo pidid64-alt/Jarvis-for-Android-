@@ -393,13 +393,13 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Нейросетевой голос (OpenAI)"
+                    android:text="Быстрый нейросетевой голос (Gemini)"
                     android:textColor="@color/text_main"
                     android:textSize="14sp" />
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Естественнее звучит, но нужен интернет и OpenAI API-ключ; текст ответов отправляется в облако и может тарифицироваться."
+                    android:text="Облачный русский голос Gemini Flash-Lite: нужен интернет и Gemini API-ключ. Используется бесплатный уровень с лимитами; текст ответа отправляется Google."
                     android:textColor="@color/text_dim"
                     android:textSize="11sp" />
             </LinearLayout>

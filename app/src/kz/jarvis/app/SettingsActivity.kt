@@ -862,13 +862,13 @@ class SettingsActivity : Activity() {
 
         swNeuralTts.isChecked = Prefs.neuralTtsOn(this)
         swNeuralTts.setOnCheckedChangeListener { _, checked ->
-            if (checked && Prefs.apiKey(this, Providers.byId("openai")).isBlank()) {
+            if (checked && Prefs.apiKey(this, Providers.byId("gemini")).isBlank()) {
                 swNeuralTts.isChecked = false
-                Toast.makeText(this, "Для нейросетевого голоса добавь OpenAI API-ключ в настройках провайдера OpenAI", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Добавьте Gemini API-ключ в настройках провайдера Google Gemini", Toast.LENGTH_LONG).show()
                 return@setOnCheckedChangeListener
             }
             Prefs.setNeuralTtsOn(this, checked)
-            if (checked) Toast.makeText(this, "Ответы будут синтезироваться онлайн; текст отправляется OpenAI и может тарифицироваться", Toast.LENGTH_LONG).show()
+            if (checked) Toast.makeText(this, "Голос синтезируется Gemini онлайн. Текст ответа отправляется Google; действуют лимиты бесплатного тарифа.", Toast.LENGTH_LONG).show()
             speakSample()
         }
 
