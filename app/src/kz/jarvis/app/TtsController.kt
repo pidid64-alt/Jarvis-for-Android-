@@ -59,11 +59,15 @@ class TtsController(
     }
 
     override fun onInit(status: Int) {
-        ready = status == TextToSpeech.SUCCESS &&
-                (tts?.setLanguage(Locale("ru", "RU"))?.let {
-                    it != TextToSpeech.LANG_MISSING_DATA && it != TextToSpeech.LANG_NOT_SUPPORTED
-                } == true)
-        if (!ready) tts?.language = Locale.US
+        val russianAvailable = tts?.setLanguage(Locale("ru", "RU"))?.let {
+            it != TextToSpeech.LANG_MISSING_DATA && it != TextToSpeech.LANG_NOT_SUPPORTED
+        } == true
+        // Some third-party engines (including HayaiTTS builds) expose usable
+        // Voice entries even when setLanguage(ru-RU) reports unsupported. Let
+        // the selected Voice drive synthesis in that case instead of disabling TTS.
+        val hasVoices = try { !tts?.voices.isNullOrEmpty() } catch (_: Exception) { false }
+        ready = status == TextToSpeech.SUCCESS && (russianAvailable || hasVoices)
+        if (!russianAvailable) tts?.language = Locale.US
         tts?.let { engine ->
             chain = SpeechChain(engine).apply {
                 onStart = {

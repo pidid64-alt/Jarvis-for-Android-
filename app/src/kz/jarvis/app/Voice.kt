@@ -96,8 +96,11 @@ object Voice {
             emptyList()
         }
         val p = VoiceProfile.byId(VoiceProfile.DEFAULT_ID)
-        voices.filter { it.locale?.language == "ru" }
-            .sortedByDescending {
+        val russianVoices = voices.filter { it.locale?.language.equals("ru", ignoreCase = true) }
+        // Keep third-party engine voices selectable even if its locale metadata
+        // is incomplete. Prefer Russian entries whenever the engine reports them.
+        val visibleVoices = russianVoices.ifEmpty { voices }
+        visibleVoices.sortedByDescending {
                 VoiceProfile.scoreVoice(
                     it.name.orEmpty(),
                     it.locale?.toString().orEmpty(),
@@ -113,8 +116,10 @@ object Voice {
                     VoiceProfile.looksFeminine(name) -> "женский"
                     else -> "нейтральный"
                 }
+                val locale = v.locale?.toLanguageTag()?.takeIf { it.isNotBlank() }.orEmpty()
+                val lang = if (!v.locale?.language.equals("ru", ignoreCase = true) && locale.isNotEmpty()) ", $locale" else ""
                 val net = if (safeNetwork(v)) ", нужен интернет" else ", офлайн"
-                out.add(name to "$name ($gender$net)")
+                out.add(name to "$name ($gender$lang$net)")
             }
         return out
     }
