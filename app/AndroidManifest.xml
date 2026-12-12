@@ -61,6 +61,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- HayaiTTS engine, used for offline neural speech when installed. -->
+        <package android:name="dev.ahmedmohamed.hayaitts" />
         <!-- «отнеси материал в Клод» -->
         <package android:name="com.anthropic.claude" />
         <!-- музыка/видео и мессенджеры: спотифай, ютуб, вацап, телеграм -->

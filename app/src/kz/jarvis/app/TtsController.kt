@@ -26,6 +26,9 @@ class TtsController(
     companion object {
         const val STATE_IDLE = 0
         const val STATE_SPEAKING = 1
+        // HayaiTTS is an Android TextToSpeech engine, not an in-process SDK.
+        // Selecting its service here lets Jarvis use its downloaded offline voices.
+        private const val HAYAI_ENGINE = "dev.ahmedmohamed.hayaitts"
     }
 
     private val ctx = context.applicationContext
@@ -43,7 +46,16 @@ class TtsController(
     var enabled = true
 
     init {
-        tts = TextToSpeech(ctx, this)
+        // Prefer HayaiTTS when installed; otherwise preserve Android's default
+        // engine. The explicit package visibility query is declared in the manifest.
+        val hayaiInstalled = try {
+            val intent = android.content.Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+                .setPackage(HAYAI_ENGINE)
+            ctx.packageManager.queryIntentServices(intent, 0).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+        tts = if (hayaiInstalled) TextToSpeech(ctx, this, HAYAI_ENGINE) else TextToSpeech(ctx, this)
     }
 
     override fun onInit(status: Int) {
