@@ -1,5 +1,7 @@
 # J.A.R.V.I.S. 2.9.5 — preview build
 
+APK: [download `Jarvis-v2.9.5.apk` from the tagged source tree](https://github.com/pidid64-alt/Jarvis-for-Android-/blob/v2.9.5/releases/Jarvis-v2.9.5.apk?raw=1).
+
 ## Changes
 
 - API provider secrets and opt-in memory/history payloads use AES/GCM with Android Keystore.
