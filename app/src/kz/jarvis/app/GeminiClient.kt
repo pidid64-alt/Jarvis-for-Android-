@@ -4,6 +4,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import android.util.Base64
 
 /**
  * Клиент Google Gemini (`:generateContent`). Системный промпт и тело запроса
@@ -58,6 +60,87 @@ object GeminiClient {
         "Сэр, связь с сервером оборвалась: ${e.message ?: "неизвестная ошибка"}"
     }
 
+    /** Multimodal School Mode request. Image is already resized/JPEG-encoded by the caller. */
+    fun analyzeImageAsync(
+        key: String,
+        model: String,
+        baseUrl: String,
+        imageJpeg: ByteArray,
+        instruction: String,
+        cb: (String) -> Unit
+    ): Future<*> {
+        require(key.isNotBlank()) { "Сначала укажите Gemini API key в настройках провайдера." }
+        require(imageJpeg.isNotEmpty() && imageJpeg.size <= 6 * 1024 * 1024) {
+            "Изображение должно быть не больше 6 МБ после сжатия."
+        }
+        require(model.matches(Regex("[A-Za-z0-9._-]{1,100}"))) { "Неверное имя модели Gemini." }
+        return executor.submit {
+            val answer = try {
+                analyzeImage(baseUrl, key, model, imageJpeg, instruction)
+            } catch (e: Exception) {
+                "UPLOAD FAILED: ${e.message?.take(180) ?: "ошибка сети"}"
+            }
+            cb(answer)
+        }
+    }
+
+    private fun analyzeImage(
+        baseUrl: String,
+        key: String,
+        model: String,
+        imageJpeg: ByteArray,
+        instruction: String
+    ): String {
+        val endpoint = URL(LlmRequests.geminiUrl(baseUrl, model))
+        require(endpoint.protocol.equals("https", ignoreCase = true)) {
+            "Для Gemini разрешены только HTTPS endpoints."
+        }
+        val encoded = Base64.encodeToString(imageJpeg, Base64.NO_WRAP)
+        val parts = org.json.JSONArray()
+            .put(JSONObject().put("text", instruction))
+            .put(JSONObject().put("inline_data", JSONObject()
+                .put("mime_type", "image/jpeg")
+                .put("data", encoded)))
+        val body = JSONObject()
+            .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray()
+                .put(JSONObject().put("text", "Ты внимательный педагог. Объясняй материал по-русски, шаг за шагом, не выдумывай неразборчивый текст."))))
+            .put("contents", org.json.JSONArray().put(JSONObject()
+                .put("role", "user").put("parts", parts)))
+            .put("generationConfig", JSONObject().put("temperature", 0.3).put("maxOutputTokens", 1200))
+            .toString().toByteArray(Charsets.UTF_8)
+
+        val conn = endpoint.openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 90_000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.setRequestProperty("x-goog-api-key", key)
+            conn.setFixedLengthStreamingMode(body.size)
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val message = runCatching {
+                    JSONObject(raw).getJSONObject("error").optString("message")
+                }.getOrDefault("HTTP $code").take(240)
+                return "UPLOAD FAILED: Gemini HTTP $code — $message"
+            }
+            val candidates = JSONObject(raw).optJSONArray("candidates")
+            val answer = candidates?.optJSONObject(0)?.optJSONObject("content")
+                ?.optJSONArray("parts")?.let { responseParts ->
+                    (0 until responseParts.length()).joinToString("") {
+                        responseParts.optJSONObject(it)?.optString("text").orEmpty()
+                    }.trim()
+                }.orEmpty()
+            return answer.ifEmpty { "Gemini не вернул текстовый ответ." }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun chat(
         baseUrl: String,
         key: String,
@@ -67,7 +150,9 @@ object GeminiClient {
         system: String = Persona.live(),
         maxTokens: Int = 600
     ): String {
-        val conn = URL(LlmRequests.geminiUrl(baseUrl, model)).openConnection() as HttpURLConnection
+        val endpoint = URL(LlmRequests.geminiUrl(baseUrl, model))
+        EndpointSecurity.validate(endpoint)
+        val conn = endpoint.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 15000

@@ -24,6 +24,17 @@ object AutoLog {
     private val buf = ArrayList<String>()
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+    /** Removes pre-redaction logs exactly once after upgrade; old files contained message snippets. */
+    fun sanitizeLegacy(c: Context) {
+        if (Prefs.autoLogSanitized(c)) return
+        synchronized(buf) {
+            buf.clear()
+            val file = File(c.filesDir, FILE)
+            val deleted = runCatching { !file.exists() || file.delete() }.getOrDefault(false)
+            if (deleted) Prefs.markAutoLogSanitized(c)
+        }
+    }
+
     fun add(c: Context?, line: String) {
         val ts = fmt.format(Date())
         synchronized(buf) {

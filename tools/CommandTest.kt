@@ -52,6 +52,7 @@ fun main() {
     } catch (e: Throwable) {
         failed++
         println("  FAIL  «$phrase» — исключение ${e.javaClass.simpleName}: ${e.message}")
+        e.printStackTrace()
         null
     }
 

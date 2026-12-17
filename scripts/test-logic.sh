@@ -35,7 +35,7 @@ print("ok")
 PY
 
 echo "==> [2/3] kotlinc: чистая логика + LogicTest"
-JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
+if ! JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-jdk -nowarn -jvm-target 1.8 \
   -classpath "$AJAR:$OUT/kotlin-stdlib.jar" \
@@ -55,6 +55,8 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/LlmRequests.kt" \
   "$ROOT/app/src/kz/jarvis/app/VoiceProfile.kt" \
   "$ROOT/app/src/kz/jarvis/app/Energy.kt" \
+  "$ROOT/app/src/kz/jarvis/app/EndpointSecurity.kt" \
+  "$ROOT/app/src/kz/jarvis/app/SchoolSchedule.kt" \
   "$ROOT/app/src/kz/jarvis/app/OpenWifiLogic.kt" \
   "$ROOT/app/src/kz/jarvis/app/Emotion.kt" \
   "$ROOT/app/src/kz/jarvis/app/WindowCmd.kt" \
@@ -65,7 +67,11 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/AssistantModes.kt" \
   "$ROOT/app/src/kz/jarvis/app/AutoReplyLogic.kt" \
   "$ROOT/app/src/kz/jarvis/app/ChatMedia.kt" \
-  "$ROOT/tools/LogicTest.kt" 2>&1 | grep -v "^WARNING" | grep -v "jansi" | grep -v "native" || true
+  "$ROOT/tools/LogicTest.kt" > "$OUT/kotlinc.log" 2>&1; then
+  grep -v "^WARNING" "$OUT/kotlinc.log" || cat "$OUT/kotlinc.log"
+  exit 1
+fi
+grep -v "^WARNING" "$OUT/kotlinc.log" || true
 
 if [ -z "$(find "$OUT/classes" -name '*.class')" ]; then
   echo "ОШИБКА: компиляция не дала class-файлов" >&2; exit 1

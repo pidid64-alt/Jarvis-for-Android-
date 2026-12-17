@@ -68,10 +68,14 @@ PY
 echo "==> [4/8] kotlinc: компиляция Kotlin (это займёт ~минуту)"
 CP="$AJAR:$KJAR"
 SRC_FILES=$(find "$ROOT/app/src" -name '*.kt' | sort; echo "$OUT/gen/R.kt")
-JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+if ! JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-jdk -nowarn -jvm-target 1.8 \
   -classpath "$CP" \
-  -d "$OUT/classes" $SRC_FILES 2>&1 | grep -v "^WARNING" | grep -v "jansi" | grep -v "native" || true
+  -d "$OUT/classes" $SRC_FILES > "$OUT/kotlinc.log" 2>&1; then
+  grep -v "^WARNING" "$OUT/kotlinc.log" || cat "$OUT/kotlinc.log"
+  exit 1
+fi
+grep -v "^WARNING" "$OUT/kotlinc.log" || true
 
 if [ -z "$(find "$OUT/classes" -name '*.class')" ]; then
   echo "ОШИБКА: компиляция не дала class-файлов" >&2; exit 1

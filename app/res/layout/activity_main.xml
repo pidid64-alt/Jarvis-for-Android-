@@ -54,6 +54,45 @@
         android:textColor="@color/cyan_dim"
         android:textSize="13sp" />
 
+    <Button
+        android:id="@+id/btnSchoolMode"
+        android:layout_width="match_parent"
+        android:layout_height="42dp"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="4dp"
+        android:text="SCHOOL MODE · расписание и Gemini Vision"
+        android:textColor="@color/cyan_bright"
+        android:textSize="12sp"
+        android:backgroundTint="@color/panel" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp">
+        <Button
+            android:id="@+id/btnMemory"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:text="ПАМЯТЬ"
+            android:textColor="@color/cyan_bright"
+            android:textSize="11sp"
+            android:backgroundTint="@color/panel" />
+        <Button
+            android:id="@+id/btnDiagnostics"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:text="ДИАГНОСТИКА"
+            android:textColor="@color/cyan_bright"
+            android:textSize="11sp"
+            android:backgroundTint="@color/panel" />
+    </LinearLayout>
+
     <!-- Чат -->
     <ScrollView
         android:id="@+id/scroll"

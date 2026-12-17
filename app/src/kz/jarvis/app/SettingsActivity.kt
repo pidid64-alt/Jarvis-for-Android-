@@ -750,7 +750,10 @@ class SettingsActivity : Activity() {
 
     /** Сохраняет то, что сейчас в полях, для выбранного провайдера. */
     private fun saveFields(p: Providers.Provider = currentProvider()) {
-        Prefs.setApiKey(this, etKey.text.toString(), p)
+        val keySaved = Prefs.setApiKey(this, etKey.text.toString(), p)
+        if (!keySaved) {
+            Toast.makeText(this, "API-ключ не сохранён: Android Keystore недоступен.", Toast.LENGTH_LONG).show()
+        }
         Prefs.setModel(this, etModel.text.toString(), p)
         Prefs.setBaseUrl(this, etBaseUrl.text.toString(), p)
     }

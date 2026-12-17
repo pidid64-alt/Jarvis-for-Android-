@@ -66,7 +66,9 @@ object OpenAiClient {
         system: String = Persona.live(),
         maxTokens: Int = 600
     ): String {
-        val conn = URL(LlmRequests.openAiUrl(baseUrl)).openConnection() as HttpURLConnection
+        val endpoint = URL(LlmRequests.openAiUrl(baseUrl))
+        EndpointSecurity.validate(endpoint, allowUnauthenticatedLoopbackHttp = key.isBlank())
+        val conn = endpoint.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 15000

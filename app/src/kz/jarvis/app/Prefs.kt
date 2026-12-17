@@ -1,6 +1,14 @@
 package kz.jarvis.app
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 object Prefs {
     private const val NAME = "jarvis"
@@ -33,6 +41,7 @@ object Prefs {
     private const val K_AUTO_VOICE = "auto_reply_voice"
     private const val K_AUTO_RULES = "auto_reply_rules"
     private const val K_AUTO_HINT_DAY = "auto_reply_hint_day"
+    private const val K_AUTO_LOG_SANITIZED = "auto_reply_log_sanitized_v1"
 
     // голос
     private const val K_VOICE = "voice_profile"
@@ -57,6 +66,16 @@ object Prefs {
     private const val K_SW_START = "sw_start"
     private const val K_SW_ACC = "sw_acc"
 
+    // School Mode — opt-in only; cloud upload is independently consented.
+    private const val K_SCHOOL_ENABLED = "school_enabled"
+    private const val K_SCHOOL_UPLOAD = "school_auto_upload"
+    private const val K_SCHOOL_VOICE = "school_voice_response"
+    private const val K_SCHOOL_HISTORY = "school_history"
+    private const val K_SCHOOL_START = "school_start_minute"
+    private const val K_SCHOOL_END = "school_end_minute"
+    private const val K_SCHOOL_ZONE = "school_timezone"
+    private const val K_MEMORY_ENABLED = "memory_enabled"
+
     private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     // ---------------------------------------------------------- провайдер ИИ
@@ -68,15 +87,47 @@ object Prefs {
     fun setProvider(c: Context, id: String) = sp(c).edit().putString(K_PROVIDER, id).apply()
 
     /** Ключ хранится отдельно для каждого провайдера — не затирается при переключении. */
+    @Synchronized
     fun apiKey(c: Context, p: Providers.Provider = provider(c)): String {
-        val own = sp(c).getString("key_${p.id}", null)?.trim().orEmpty()
-        if (own.isNotEmpty()) return own
-        // ключ из версии 2.0 считаем ключом Gemini
-        return if (p.id == "gemini") sp(c).getString(K_API, "")?.trim().orEmpty() else ""
+        val prefs = sp(c)
+        val secureName = "secure_key_${p.id}"
+        val encrypted = prefs.getString(secureName, null)
+        if (!encrypted.isNullOrBlank()) return runCatching { SecretStore.decrypt(encrypted) }.getOrDefault("")
+
+        // Однократная миграция ключей старых версий из открытого SharedPreferences.
+        val legacy = prefs.getString("key_${p.id}", null)?.trim().orEmpty()
+            .ifEmpty { if (p.id == "gemini") prefs.getString(K_API, "")?.trim().orEmpty() else "" }
+        if (legacy.isEmpty()) return ""
+        return runCatching {
+            val sealed = SecretStore.encrypt(legacy)
+            val editor = prefs.edit().putString(secureName, sealed).remove("key_${p.id}")
+            if (p.id == "gemini") editor.remove(K_API)
+            editor.apply()
+            legacy
+        }.getOrElse {
+            // Не оставляем открытый секрет, даже если миграция на устройстве невозможна.
+            val editor = prefs.edit().remove("key_${p.id}")
+            if (p.id == "gemini") editor.remove(K_API)
+            editor.apply()
+            ""
+        }
     }
 
-    fun setApiKey(c: Context, v: String, p: Providers.Provider = provider(c)) =
-        sp(c).edit().putString("key_${p.id}", v.trim()).apply()
+    @Synchronized
+    fun setApiKey(c: Context, v: String, p: Providers.Provider = provider(c)): Boolean {
+        val prefs = sp(c)
+        val value = v.trim()
+        if (value.isEmpty()) {
+            val editor = prefs.edit().remove("secure_key_${p.id}").remove("key_${p.id}")
+            if (p.id == "gemini") editor.remove(K_API)
+            editor.apply()
+            return true
+        }
+        val encrypted = runCatching { SecretStore.encrypt(value) }.getOrElse { return false }
+        prefs.edit().putString("secure_key_${p.id}", encrypted).remove("key_${p.id}")
+            .apply()
+        return true
+    }
 
     /** Название модели: сохранённое пользователем или первая из списка провайдера. */
     fun model(c: Context, p: Providers.Provider = provider(c)): String {
@@ -95,6 +146,10 @@ object Prefs {
 
     fun setBaseUrl(c: Context, v: String, p: Providers.Provider = provider(c)) =
         sp(c).edit().putString("url_${p.id}", v.trim()).apply()
+
+    /** Encrypts optional local-history payloads with the same non-exportable Keystore key. */
+    fun encryptLocalData(value: String): String? = runCatching { SecretStore.encrypt(value) }.getOrNull()
+    fun decryptLocalData(value: String): String = runCatching { SecretStore.decrypt(value) }.getOrDefault("")
 
     // -------------------------------------------------------------- остальное
 
@@ -229,6 +284,9 @@ object Prefs {
         sp(c).edit().putLong(K_AUTO_HINT_DAY, day).apply()
     }
 
+    fun autoLogSanitized(c: Context): Boolean = sp(c).getBoolean(K_AUTO_LOG_SANITIZED, false)
+    fun markAutoLogSanitized(c: Context) = sp(c).edit().putBoolean(K_AUTO_LOG_SANITIZED, true).apply()
+
     // ------------------------------------------------------------------ голос
 
     /** Профиль голоса: «джарвис», «броня», «пятница»… (см. VoiceProfile). */
@@ -304,6 +362,30 @@ object Prefs {
         .putString(K_DECK_TOPIC, topic)
         .apply()
 
+    fun memoryEnabled(c: Context): Boolean = sp(c).getBoolean(K_MEMORY_ENABLED, false)
+    fun setMemoryEnabled(c: Context, enabled: Boolean) = sp(c).edit().putBoolean(K_MEMORY_ENABLED, enabled).apply()
+
+    // -------------------------------------------------------------- School Mode
+
+    fun schoolEnabled(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_ENABLED, false)
+    fun setSchoolEnabled(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_ENABLED, value).apply()
+    fun schoolAutoUpload(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_UPLOAD, false)
+    fun setSchoolAutoUpload(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_UPLOAD, value).apply()
+    fun schoolVoiceResponse(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_VOICE, false)
+    fun setSchoolVoiceResponse(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_VOICE, value).apply()
+    fun schoolHistory(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_HISTORY, false)
+    fun setSchoolHistory(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_HISTORY, value).apply()
+    fun schoolStart(c: Context): Int = sp(c).getInt(K_SCHOOL_START, SchoolSchedule.DEFAULT_START_MINUTES)
+    fun setSchoolStart(c: Context, value: Int) = sp(c).edit().putInt(K_SCHOOL_START, value.coerceIn(0, 1439)).apply()
+    fun schoolEnd(c: Context): Int = sp(c).getInt(K_SCHOOL_END, SchoolSchedule.DEFAULT_END_MINUTES)
+    fun setSchoolEnd(c: Context, value: Int) = sp(c).edit().putInt(K_SCHOOL_END, value.coerceIn(1, 1440)).apply()
+    fun schoolZone(c: Context): String = sp(c).getString(K_SCHOOL_ZONE, SchoolSchedule.DEFAULT_ZONE)
+        ?.takeIf { runCatching { java.time.ZoneId.of(it) }.isSuccess } ?: SchoolSchedule.DEFAULT_ZONE
+    fun setSchoolZone(c: Context, value: String) {
+        val safeZone = runCatching { java.time.ZoneId.of(value).id }.getOrDefault(SchoolSchedule.DEFAULT_ZONE)
+        sp(c).edit().putString(K_SCHOOL_ZONE, safeZone).apply()
+    }
+
     // -------------------------------------------------------------- секундомер
 
     fun swRunning(c: Context): Boolean = sp(c).getBoolean(K_SW_RUN, false)
@@ -315,4 +397,45 @@ object Prefs {
         .putLong(K_SW_START, startedAt)
         .putLong(K_SW_ACC, accrued)
         .apply()
+}
+
+/** API-ключи шифруются AES/GCM ключом, который не экспортируется из Android Keystore. */
+private object SecretStore {
+    private const val STORE = "AndroidKeyStore"
+    private const val ALIAS = "kz.jarvis.api-keys.v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    @Synchronized
+    fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val payload = cipher.iv + encrypted
+        return Base64.encodeToString(payload, Base64.NO_WRAP)
+    }
+
+    @Synchronized
+    fun decrypt(value: String): String {
+        val payload = Base64.decode(value, Base64.NO_WRAP)
+        require(payload.size > 12) { "Неверный формат зашифрованного ключа" }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, payload.copyOfRange(0, 12)))
+        return cipher.doFinal(payload.copyOfRange(12, payload.size)).toString(Charsets.UTF_8)
+    }
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
 }

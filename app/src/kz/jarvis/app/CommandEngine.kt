@@ -88,6 +88,8 @@ object CommandEngine {
 
         greeting(s)?.let { return it }
 
+        memoryCommand(ctx, s)?.let { return it }
+
         // «что ты умеешь», «помощь», «команды конвертера», «что умеешь по телефону»…
         if (Regex("что (?:ты )?умеешь|что (?:ты )?можешь|что можно сказать|помощь|справк|^help$|команд[а-я]*")
                 .containsMatchIn(s)
@@ -228,11 +230,15 @@ object CommandEngine {
      * («расскажи»/«включи видео») можно сказать голосом без повторения темы.
      */
     private fun study(ctx: Context, s: String): Outcome? {
-        val pending = Prefs.pendingStudyTopic(ctx)
-        if (pending.isNotBlank()) {
-            val video = Regex("видео|ролик|ютуб|youtube|посмотрим|покажи").containsMatchIn(s)
-            val tell = Regex("расскаж|объясн|текст|устно|сам").containsMatchIn(s)
-            if (video || tell) {
+        val video = Regex("^(?:видео|ролик|ютуб|youtube|посмотрим|давай видео|включи видео|покажи видео|покажи ролик)$")
+            .matches(s)
+        val tell = Regex("^(?:расскажи|расскажи текстом|расскажи устно|объясни|объясни текстом|давай рассказ|текст|устно|сам)$")
+            .matches(s)
+        // Не читаем SharedPreferences для каждой обычной команды: обращаемся к памяти
+        // только если реплика действительно может быть выбором формата изучения.
+        if (video || tell) {
+            val pending = Prefs.pendingStudyTopic(ctx)
+            if (pending.isNotBlank()) {
                 Prefs.clearPendingStudyTopic(ctx)
                 if (video) {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + q(pending)))
@@ -489,6 +495,29 @@ object CommandEngine {
      * «какой у тебя провайдер», «какая модель», «смени провайдера»,
      * «открой настройки Джарвиса». Работает офлайн — ничего не качает.
      */
+    private fun memoryCommand(ctx: Context, s: String): Outcome? {
+        if (Regex("^(?:открой|настрой) память$").matches(s)) {
+            return Outcome("Открываю управление памятью, сэр.", Intent(ctx, MemoryActivity::class.java).withTask(ctx))
+        }
+        val remember = Regex("^(?:запомни|сохрани в память)(?: это)?\\s*[:,-]?\\s*(.+)$").find(s)
+        if (remember != null) {
+            if (!Prefs.memoryEnabled(ctx)) {
+                return Outcome("Долговременная память выключена. Включите её в разделе «Память», затем повторите команду.")
+            }
+            val value = remember.groupValues[1].trim()
+            return Outcome(if (MemoryStore.add(ctx, value)) "Запомнил. Эту запись можно найти или удалить в разделе «Память»."
+                else "Не удалось сохранить запись. Проверьте доступность Android Keystore.")
+        }
+        val showAll = Regex("^(?:что ты помнишь|что сохранено в памяти)$").matches(s)
+        val search = Regex("^(?:найди|поищи) в памяти (.+)$").find(s)
+        if (!showAll && search == null) return null
+        if (!Prefs.memoryEnabled(ctx)) return Outcome("Память выключена. Сохранённые данные не используются.")
+        val entries = if (showAll) MemoryStore.entries(ctx).takeLast(5).asReversed()
+            else MemoryStore.search(ctx, search!!.groupValues[1]).takeLast(5).asReversed()
+        if (entries.isEmpty()) return Outcome("Подходящих записей в памяти нет, сэр.")
+        return Outcome(entries.joinToString(". ") { it.text }.take(1200))
+    }
+
     private fun aiSettings(ctx: Context, s: String): Outcome? {
         // «открой настройки Джарвиса», «смени провайдера», «настройки приложения»
         val wantOpen = Regex(

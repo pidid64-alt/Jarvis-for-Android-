@@ -7,6 +7,7 @@ import kz.jarvis.app.DateFacts
 import kz.jarvis.app.Deck
 import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
+import kz.jarvis.app.EndpointSecurity
 import kz.jarvis.app.LifeCalc
 import kz.jarvis.app.LlmRequests
 import kz.jarvis.app.OpenWifiLogic
@@ -20,6 +21,9 @@ import kz.jarvis.app.TimeParse
 import kz.jarvis.app.Timezones
 import kz.jarvis.app.Units
 import kz.jarvis.app.ResearchPlan
+import kz.jarvis.app.SchoolSchedule
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kz.jarvis.app.VoiceProfile
 import kz.jarvis.app.Know
 import kz.jarvis.app.WakeWords
@@ -75,6 +79,36 @@ fun main() {
     check("не математика (фонарик)", null, calc("включи фонарик"))
     check("answer() оформляет", "12 * 7 = 84", MathEngine.answer("сколько будет 12 умножить на 7"))
     check("answer() не врёт про текст", null, MathEngine.answer("открой телеграм"))
+
+    println("== EndpointSecurity ==")
+    check("HTTPS endpoint accepted", true, runCatching {
+        EndpointSecurity.validate(java.net.URL("https://api.example.test/v1")); true
+    }.getOrDefault(false))
+    check("remote HTTP endpoint rejected", true, runCatching {
+        EndpointSecurity.validate(java.net.URL("http://192.168.1.5/v1")); false
+    }.isFailure)
+    check("loopback cleartext allowed only when explicitly enabled", true, runCatching {
+        EndpointSecurity.validate(java.net.URL("http://127.0.0.1:11434/v1"), true); true
+    }.getOrDefault(false))
+    check("remote cleartext remains rejected even when local mode enabled", true, runCatching {
+        EndpointSecurity.validate(java.net.URL("http://example.test/v1"), true); false
+    }.isFailure)
+
+    println("== SchoolSchedule ==")
+    val schoolZone = ZoneId.of("Asia/Almaty")
+    fun localInstant(value: String) = LocalDateTime.parse(value).atZone(schoolZone).toInstant()
+    check("Monday at 08:00 Almaty is inclusive", true,
+        SchoolSchedule.isActive(localInstant("2025-02-03T08:00:00")))
+    check("Friday before 14:00 is active", true,
+        SchoolSchedule.isActive(localInstant("2025-02-07T13:59:00")))
+    check("14:00 Almaty is exclusive", false,
+        SchoolSchedule.isActive(localInstant("2025-02-07T14:00:00")))
+    check("Saturday is inactive", false,
+        SchoolSchedule.isActive(localInstant("2025-02-08T10:00:00")))
+    check("timezone uses configured zone", true,
+        SchoolSchedule.isActive(localInstant("2025-02-03T08:00:00"), "Asia/Almaty"))
+    check("invalid interval is inactive", false,
+        SchoolSchedule.isActive(localInstant("2025-02-03T08:00:00"), startMinutes = 900, endMinutes = 800))
 
     println("== WakeWords ==")
     check("точное слово", true, WakeWords.contains("Джарвис"))

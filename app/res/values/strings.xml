@@ -13,7 +13,7 @@
     <string name="no_internet">Нет доступа к сети</string>
     <string name="provider">Провайдер ИИ</string>
     <string name="base_url">Адрес сервера (API)</string>
-    <string name="base_url_desc">Оставьте пустым — возьмём адрес провайдера. Меняйте, если пользуетесь своим прокси, Ollama или LM Studio (например, http://192.168.0.20:11434/v1).</string>
+    <string name="base_url_desc">Оставьте пустым — возьмём адрес провайдера. Для удалённого прокси/Ollama/LM Studio используйте HTTPS. HTTP разрешён только для localhost или 127.0.0.1 без API-ключа; открытый HTTP в локальной сети заблокирован.</string>
     <string name="api_key_hint">API-ключ</string>
     <string name="model">Модель</string>
     <string name="tts_on">Голосовые ответы (озвучка)</string>
@@ -43,7 +43,7 @@
     <string name="autoreply_voice">Озвучивать действия автоответчика</string>
     <string name="autoreply_voice_desc">Вслух: «Мама пишет: …» и «Я ответил маме: …».</string>
     <string name="screen_watch">Иногда анализировать экран</string>
-    <string name="screen_watch_desc">Сервис специальных возможностей раз в несколько минут читает видимый текст и может сам начать короткий разговор по теме. Выключено по умолчанию.</string>
+    <string name="screen_watch_desc">При включении сервис специальных возможностей читает видимый текст активного экрана и отправляет его выбранной ИИ-модели (в том числе облачной) не чаще раза в 5 минут; ответ может быть озвучен. Выключено по умолчанию.</string>
     <string name="autoreply_rules_title">Системный промпт автоответчика</string>
     <string name="autoreply_rules_hint">например: никогда не отвечай маме</string>
     <string name="autoreply_rules_desc">Это обязательные правила перед каждым ответом. Например: «никогда не отвечай маме». По одному правилу в строке. Можно голосом: «добавь правило: …».</string>

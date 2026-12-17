@@ -64,7 +64,9 @@ object AnthropicClient {
         system: String = Persona.live(),
         maxTokens: Int = 600
     ): String {
-        val conn = URL(LlmRequests.anthropicUrl(baseUrl)).openConnection() as HttpURLConnection
+        val endpoint = URL(LlmRequests.anthropicUrl(baseUrl))
+        EndpointSecurity.validate(endpoint)
+        val conn = endpoint.openConnection() as HttpURLConnection
         try {
             conn.requestMethod = "POST"
             conn.connectTimeout = 15000

@@ -17,6 +17,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AutoLog.sanitizeLegacy(this)
         Notify.createChannels(this)
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

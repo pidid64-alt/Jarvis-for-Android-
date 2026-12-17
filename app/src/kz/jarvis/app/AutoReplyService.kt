@@ -193,8 +193,7 @@ class AutoReplyService : NotificationListenerService() {
         if (title.isEmpty() || text.isEmpty()) {
             AutoLog.add(
                 this,
-                "Пропустил уведомление $appLabel: не удалось прочитать отправителя или текст " +
-                    "(title=${title.take(40)}, text=${text.take(40)})"
+                "Пропустил уведомление из $appLabel: не удалось извлечь необходимые поля; содержимое не журналируется."
             )
             return
         }
@@ -208,17 +207,18 @@ class AutoReplyService : NotificationListenerService() {
             return
         }
 
-        AutoLog.add(this, "Пришло сообщение от «$title» ($appLabel): «${text.take(90)}» (действий: $actionsCount)")
+        // Логи долговременны: никогда не записываем текст уведомлений или имя контакта.
+        AutoLog.add(this, "Пришло уведомление из $appLabel (действий ответа: $actionsCount); содержимое не журналируется.")
 
         if (AutoReplyLogic.shouldSkip(title, text)) {
-            AutoLog.add(this, "Пропустил «$title»: служебное сообщение (шифрование/звонок/прочее).")
+            AutoLog.add(this, "Пропустил уведомление: служебное сообщение (шифрование/звонок/прочее).")
             return
         }
         if (!AutoReplyLogic.isKnownPerson(title, if (contactsGranted(this)) contactNames() else emptyList())) {
             // группа, рассылка или незнакомый чат — автоответа нет.
             // Но если нет доступа к контактам, Джарвис не может отличить
             // «своего» от чужого вообще — подскажем, что нужно выдать доступ.
-            AutoLog.add(this, "Пропустил «$title»: группа/рассылка/незнакомый чат — не отвечаю.")
+            AutoLog.add(this, "Пропустил уведомление: группа/рассылка/незнакомый чат — не отвечаю.")
             if (!contactsGranted(this)) {
                 hintOnce(
                     this,
@@ -233,7 +233,7 @@ class AutoReplyService : NotificationListenerService() {
         if (Prefs.autoReplyScreenOff(this) && screenOn()) {
             // режим «только при выключенном экране»: пропускаем молча, но раз в день
             // напомним, почему ничего не происходит (иначе выглядит как поломка)
-            AutoLog.add(this, "Пропустил «$title»: экран включён, а включён режим «только при выключенном экране».")
+            AutoLog.add(this, "Пропустил уведомление: экран включён, а включён режим «только при выключенном экране».")
             hintOnce(
                 this,
                 "Сообщение из «$title» пропустил: включён режим «отвечать, только когда экран выключен», а экран сейчас горит. " +
@@ -244,7 +244,7 @@ class AutoReplyService : NotificationListenerService() {
 
         val now = System.currentTimeMillis()
         if (now - sbn.postTime > 60_000) {
-            AutoLog.add(this, "Пропустил «$title»: уведомление старше минуты.")
+            AutoLog.add(this, "Пропустил уведомление: старше минуты.")
             return
         }
 
@@ -252,7 +252,7 @@ class AutoReplyService : NotificationListenerService() {
         val dk = "$appLabel|$title|${AutoReplyLogic.norm(text)}"
         val was = seen[dk]
         if (was != null && now - was < 15_000) {
-            AutoLog.add(this, "Пропустил «$title»: дубль того же сообщения.")
+            AutoLog.add(this, "Пропустил дубликат уведомления.")
             return
         }
         pruneSeen(now)
@@ -271,7 +271,7 @@ class AutoReplyService : NotificationListenerService() {
             if (!replyActions.isNullOrEmpty()) {
                 chat.latestActions = replyActions.toTypedArray()
             } else {
-                AutoLog.add(this, "«$title»: в уведомлении нет действия «Ответить» — ответить не смогу.")
+                AutoLog.add(this, "В уведомлении нет действия «Ответить» — ответить не смогу.")
             }
 
             if (!chat.busy) {
@@ -394,7 +394,7 @@ class AutoReplyService : NotificationListenerService() {
         // Запреты вроде «никогда не отвечай маме» — не рекомендация модели,
         // а жёсткое правило: даже при ошибочном ответе модели ничего не уйдёт.
         if (AutoReplyLogic.blockedByOwnerRules(chat.title, Prefs.autoReplyRules(this))) {
-            AutoLog.add(this, "«${chat.title}»: пропущен по системному правилу владельца.")
+            AutoLog.add(this, "Уведомление пропущено по пользовательскому правилу.")
             return
         }
 
@@ -407,7 +407,7 @@ class AutoReplyService : NotificationListenerService() {
         }
 
         if (!Llm.ready(this)) {
-            AutoLog.add(this, "«${chat.title}»: нет настроенного ИИ — ответить не могу.")
+            AutoLog.add(this, "Нет настроенного ИИ для ответа — ответить не могу.")
             Notify.autoReplyNoModel(this, chat.title)
             return
         }
@@ -418,20 +418,20 @@ class AutoReplyService : NotificationListenerService() {
             Prefs.autoReplyRules(this), location, nowText
         )
 
-        AutoLog.add(this, "«${chat.title}»: думаю над ответом (сообщений: ${snapshot.size})")
+        AutoLog.add(this, "Подготовка ответа (сообщений: ${snapshot.size}); содержимое не журналируется.")
         val reply: String
         try {
             val raw = Llm.complete(this, AUTO_SYSTEM, prompt, maxTokens = 260)
             reply = AutoReplyLogic.cleanReply(AutoReplyLogic.parseReply(raw))
         } catch (e: Throwable) {
-            AutoLog.add(this, "«${chat.title}»: ошибка модели: ${e.message?.take(120) ?: "неизвестно"}")
+            AutoLog.add(this, "Ошибка модели при подготовке ответа; подробности исключения не журналируются.")
             Notify.autoReplyError(this, chat.title, e.message)
             return
         }
 
         if (reply.isEmpty()) {
             // модель решила, что отвечать не нужно
-            AutoLog.add(this, "«${chat.title}»: модель решила, что ответ не нужен.")
+            AutoLog.add(this, "Модель решила не отвечать.")
             if (Prefs.autoReplyVoice(this) && now - lastVoiceNote > 60_000) {
                 lastVoiceNote = now
                 speak(listOfNotNull(chat.title, last).joinToString(": ").take(160))
@@ -443,7 +443,7 @@ class AutoReplyService : NotificationListenerService() {
             AutoReplyLogic.allowed(repliesAt, System.currentTimeMillis())
         }
         if (!allowed) {
-            AutoLog.add(this, "«${chat.title}»: лимит частоты — пропустил.")
+            AutoLog.add(this, "Достигнут лимит частоты автоответов.")
             return
         }
 
@@ -451,13 +451,13 @@ class AutoReplyService : NotificationListenerService() {
         if (sent) {
             synchronized(repliesAt) { repliesAt.add(System.currentTimeMillis()) }
             chat.lastReplyAt = System.currentTimeMillis()
-            AutoLog.add(this, "✔ Отправил «${chat.title}»: $reply")
+            AutoLog.add(this, "✔ Ответ отправлен; текст и имя контакта не журналируются.")
             Notify.autoReplySent(this, chat.appLabel, chat.title, reply)
             if (Prefs.autoReplyVoice(this)) {
                 speak("Ответил ${chat.title}: $reply".take(200))
             }
         } else {
-            AutoLog.add(this, "✖ «${chat.title}»: действие «Ответить» не сработало — ответьте сами.")
+            AutoLog.add(this, "✖ Действие «Ответить» не сработало — ответьте вручную.")
             Notify.autoReplyNoAction(this, chat.title)
         }
     }
@@ -483,7 +483,7 @@ class AutoReplyService : NotificationListenerService() {
                 // пробуем следующее действие
             }
         }
-        AutoLog.add(this, "Отправка не удалась: ${lastErr?.take(120) ?: "действий с полем ввода нет"}")
+        AutoLog.add(this, "Отправка не удалась; подробности не журналируются.")
         return false
     }
 

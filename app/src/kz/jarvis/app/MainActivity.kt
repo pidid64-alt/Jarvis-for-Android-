@@ -86,6 +86,15 @@ class MainActivity : Activity() {
         findViewById<ImageView>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        findViewById<android.widget.Button>(R.id.btnSchoolMode).setOnClickListener {
+            startActivity(Intent(this, SchoolModeActivity::class.java))
+        }
+        findViewById<android.widget.Button>(R.id.btnMemory).setOnClickListener {
+            startActivity(Intent(this, MemoryActivity::class.java))
+        }
+        findViewById<android.widget.Button>(R.id.btnDiagnostics).setOnClickListener {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        }
 
         orb.setOnClickListener {
             if (listening) stopListening()
