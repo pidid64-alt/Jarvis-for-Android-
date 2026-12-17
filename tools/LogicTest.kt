@@ -8,6 +8,7 @@ import kz.jarvis.app.Deck
 import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
 import kz.jarvis.app.EndpointSecurity
+import kz.jarvis.app.ExternalPhotoPolicy
 import kz.jarvis.app.LifeCalc
 import kz.jarvis.app.LlmRequests
 import kz.jarvis.app.OpenWifiLogic
@@ -93,6 +94,14 @@ fun main() {
     check("remote cleartext remains rejected even when local mode enabled", true, runCatching {
         EndpointSecurity.validate(java.net.URL("http://example.test/v1"), true); false
     }.isFailure)
+
+    println("== ExternalPhotoPolicy ==")
+    check("DCIM/Camera accepted", true, ExternalPhotoPolicy.isCameraDirectory("DCIM/Camera/"))
+    check("OpenCamera accepted", true, ExternalPhotoPolicy.isCameraDirectory("/storage/emulated/0/DCIM/OpenCamera/"))
+    check("Pictures/Camera accepted", true, ExternalPhotoPolicy.isCameraDirectory("Pictures/Camera/"))
+    check("Screenshots excluded", false, ExternalPhotoPolicy.isCameraDirectory("Pictures/Screenshots/"))
+    check("generic gallery excluded", false, ExternalPhotoPolicy.isCameraDirectory("Pictures/"))
+    check("null folder excluded", false, ExternalPhotoPolicy.isCameraDirectory(null))
 
     println("== SchoolSchedule ==")
     val schoolZone = ZoneId.of("Asia/Almaty")

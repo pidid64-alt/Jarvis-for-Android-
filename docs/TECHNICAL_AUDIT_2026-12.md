@@ -150,4 +150,3 @@ School Mode вызывает Gemini напрямую с multimodal request: JPEG
 5. Заменить ручные сетевые executors на единый transport с bounded queue, structured error, retries/HTTP 429 и настоящей отменой.
 6. Реализовать task-level AI routing/budget, formal tool permission registry, plugin sandbox и semantic memory; текущая memory — только opt-in notes.
 7. Только после измерений на устройстве профилировать wake-word, CPU, батарею и температуру.
-

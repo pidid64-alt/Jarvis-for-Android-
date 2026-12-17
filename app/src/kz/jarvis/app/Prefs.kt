@@ -75,6 +75,9 @@ object Prefs {
     private const val K_SCHOOL_END = "school_end_minute"
     private const val K_SCHOOL_ZONE = "school_timezone"
     private const val K_MEMORY_ENABLED = "memory_enabled"
+    private const val K_SCHOOL_EXTERNAL_CAMERA = "school_external_camera"
+    private const val K_SCHOOL_CAMERA_SINCE = "school_camera_monitor_since"
+    private const val K_SCHOOL_CAMERA_SEEN = "school_camera_seen_ids"
 
     private fun sp(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
@@ -374,7 +377,19 @@ object Prefs {
     fun schoolVoiceResponse(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_VOICE, false)
     fun setSchoolVoiceResponse(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_VOICE, value).apply()
     fun schoolHistory(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_HISTORY, false)
-    fun setSchoolHistory(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_HISTORY, value).apply()
+    fun setSchoolHistory(c: Context, value: Boolean) {
+        sp(c).edit().putBoolean(K_SCHOOL_HISTORY, value).apply()
+        if (!value) SchoolHistoryStore.clear(c)
+    }
+    fun schoolExternalCamera(c: Context): Boolean = sp(c).getBoolean(K_SCHOOL_EXTERNAL_CAMERA, false)
+    fun setSchoolExternalCamera(c: Context, value: Boolean) = sp(c).edit().putBoolean(K_SCHOOL_EXTERNAL_CAMERA, value).apply()
+    fun schoolCameraMonitorSince(c: Context): Long = sp(c).getLong(K_SCHOOL_CAMERA_SINCE, 0L)
+    fun setSchoolCameraMonitorSince(c: Context, value: Long) = sp(c).edit().putLong(K_SCHOOL_CAMERA_SINCE, value).apply()
+    fun schoolCameraSeen(c: Context): Set<String> = sp(c).getStringSet(K_SCHOOL_CAMERA_SEEN, emptySet())?.toSet().orEmpty()
+    fun markSchoolCameraSeen(c: Context, uri: String) {
+        val updated = (schoolCameraSeen(c).toList() + uri).takeLast(100).toSet()
+        sp(c).edit().putStringSet(K_SCHOOL_CAMERA_SEEN, updated).apply()
+    }
     fun schoolStart(c: Context): Int = sp(c).getInt(K_SCHOOL_START, SchoolSchedule.DEFAULT_START_MINUTES)
     fun setSchoolStart(c: Context, value: Int) = sp(c).edit().putInt(K_SCHOOL_START, value.coerceIn(0, 1439)).apply()
     fun schoolEnd(c: Context): Int = sp(c).getInt(K_SCHOOL_END, SchoolSchedule.DEFAULT_END_MINUTES)

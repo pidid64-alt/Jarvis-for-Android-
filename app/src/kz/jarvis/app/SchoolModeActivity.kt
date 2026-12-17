@@ -5,8 +5,6 @@ import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,23 +18,19 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.Future
 
-/** User-started School Mode capture and direct Gemini Vision request. No gallery watcher or background upload. */
+/** User-started School Mode capture and opt-in external-camera monitoring through MediaStore. */
 class SchoolModeActivity : Activity() {
     companion object {
-        private const val PREF_HISTORY = "jarvis_school_history"
-        private const val KEY_HISTORY = "entries"
-        private const val MAX_HISTORY = 30
-        private const val MAX_JPEG_BYTES = 6 * 1024 * 1024
-        private const val MAX_SIDE = 1600
+        const val EXTRA_RESULT = "kz.jarvis.app.extra.SCHOOL_RESULT"
+        const val EXTRA_RESULT_MODEL = "kz.jarvis.app.extra.SCHOOL_MODEL"
+        const val EXTRA_RESULT_FAILED = "kz.jarvis.app.extra.SCHOOL_FAILED"
+        private const val REQ_MEDIA = 74
         private const val SCHOOL_PROMPT = """Внимательно изучи прикреплённое изображение.
 
 Если на нём учебное задание, определи предмет и тему, распознай условие и помоги разобраться в решении.
@@ -49,6 +43,8 @@ class SchoolModeActivity : Activity() {
 Отвечай на русском языке по умолчанию.
 Главная задача — помочь пользователю понять учебный материал, а не просто выдавать ответы без объяснений.
 Для экзаменов и контрольных работ не подменяй самостоятельное выполнение готовыми ответами: помогай понять тему и самостоятельно разобраться в задании."""
+
+        fun schoolInstruction(): String = SCHOOL_PROMPT
     }
 
     private lateinit var status: TextView
@@ -56,6 +52,7 @@ class SchoolModeActivity : Activity() {
     private lateinit var uploadSwitch: Switch
     private lateinit var voiceSwitch: Switch
     private lateinit var historySwitch: Switch
+    private lateinit var externalCameraSwitch: Switch
     private lateinit var startButton: Button
     private lateinit var endButton: Button
     private lateinit var modelField: EditText
@@ -66,13 +63,60 @@ class SchoolModeActivity : Activity() {
     private var imageUri: Uri? = null
     private var activeRequest: Future<*>? = null
     private var requestGeneration = 0
+    private var lastExternalResultAt = 0L
+    private var loadingState = true
     private var tts: TtsController? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
         loadState()
+        loadingState = false
         tts = TtsController(this, {})
+        showNotificationResult(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SchoolCameraMonitor.setResultListener { result -> showExternalResult(result) }
+    }
+
+    override fun onStop() {
+        SchoolCameraMonitor.setResultListener(null)
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        SchoolCameraMonitor.latestResult?.let { result ->
+            if (result.at > lastExternalResultAt) showExternalResult(result)
+        }
+        if (Prefs.schoolExternalCamera(this) &&
+            (!SchoolCameraMonitor.hasImagePermission(this) || !SchoolCameraMonitor.hasResultNotificationPermission(this))) {
+            Prefs.setSchoolExternalCamera(this, false)
+            externalCameraSwitch.isChecked = false
+            SchoolCameraMonitor.refresh(this)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        showNotificationResult(intent)
+    }
+
+    private fun showNotificationResult(source: Intent?) {
+        val answer = source?.getStringExtra(EXTRA_RESULT) ?: return
+        val model = source.getStringExtra(EXTRA_RESULT_MODEL).orEmpty()
+        val failed = source.getBooleanExtra(EXTRA_RESULT_FAILED, false)
+        showExternalResult(SchoolCameraMonitor.Result(System.currentTimeMillis(), model, answer, failed))
+    }
+
+    private fun showExternalResult(result: SchoolCameraMonitor.Result) {
+        if (result.at <= lastExternalResultAt || isFinishing) return
+        lastExternalResultAt = result.at
+        showStatus(if (result.failed) result.text else "RESPONSE RECEIVED · ${result.model}\n\n${result.text}")
+        if (!result.failed && Prefs.schoolVoiceResponse(this)) tts?.speak(result.text)
     }
 
     override fun onDestroy() {
@@ -97,15 +141,17 @@ class SchoolModeActivity : Activity() {
         setContentView(root)
 
         content.addView(label("J.A.R.V.I.S.  /  SCHOOL MODE", 23, 0xFF33D6FF.toInt(), true))
-        content.addView(label("Фото передаётся в Google Gemini только после включения режима, явного разрешения Auto Upload и съёмки кнопкой ниже. JARVIS не сканирует галерею.", 14, 0xFFE6F1FF.toInt()))
+        content.addView(label("После явного включения мониторинга JARVIS замечает только новые изображения в известных папках камеры. Нужны разрешения «Фото и видео» и «Уведомления»; старые фото и скриншоты не отправляются. Если ОС остановит процесс, монитор нужно активировать повторно при открытии JARVIS.", 14, 0xFFE6F1FF.toInt()))
         enabledSwitch = toggle("School Mode", "Разрешить обработку по расписанию")
         uploadSwitch = toggle("Auto Upload", "Явно разрешить отправку выбранного снимка в Gemini")
         voiceSwitch = toggle("Voice Response", "Озвучивать полученный ответ")
         historySwitch = toggle("Photo History", "Сохранять текст ответа и метаданные локально; изображение в историю не копируется")
+        externalCameraSwitch = toggle("Мониторинг системной камеры", "Обрабатывать новые фото камеры, даже если камера открыта отдельно")
         content.addView(enabledSwitch)
         content.addView(uploadSwitch)
         content.addView(voiceSwitch)
         content.addView(historySwitch)
+        content.addView(externalCameraSwitch)
 
         startButton = button("")
         endButton = button("")
@@ -167,17 +213,36 @@ class SchoolModeActivity : Activity() {
         content.addView(history)
         val clear = button("ОЧИСТИТЬ ИСТОРИЮ")
         clear.setOnClickListener {
-            getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).edit().remove(KEY_HISTORY).apply()
+            SchoolHistoryStore.clear(this)
             showStatus("История удалена")
         }
         content.addView(clear)
         val save = button("СОХРАНИТЬ НАСТРОЙКИ")
         save.setOnClickListener { saveState(); Toast.makeText(this, "Настройки сохранены", Toast.LENGTH_SHORT).show() }
         root.addView(save, LinearLayout.LayoutParams(-1, dp(52)))
-        enabledSwitch.setOnCheckedChangeListener { _, _ -> saveState() }
-        uploadSwitch.setOnCheckedChangeListener { _, _ -> saveState() }
-        voiceSwitch.setOnCheckedChangeListener { _, _ -> saveState() }
-        historySwitch.setOnCheckedChangeListener { _, _ -> saveState() }
+        enabledSwitch.setOnCheckedChangeListener { _, _ -> if (!loadingState) saveState() }
+        uploadSwitch.setOnCheckedChangeListener { _, _ -> if (!loadingState) saveState() }
+        voiceSwitch.setOnCheckedChangeListener { _, _ -> if (!loadingState) saveState() }
+        historySwitch.setOnCheckedChangeListener { _, _ -> if (!loadingState) saveState() }
+        externalCameraSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingState) return@setOnCheckedChangeListener
+            if (!checked) {
+                Prefs.setSchoolExternalCamera(this, false)
+                SchoolCameraMonitor.refresh(this)
+                return@setOnCheckedChangeListener
+            }
+            if (!enabledSwitch.isChecked || !uploadSwitch.isChecked) {
+                externalCameraSwitch.isChecked = false
+                Toast.makeText(this, "Сначала включите School Mode и Auto Upload", Toast.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Разрешить мониторинг новых фото?")
+                .setMessage("JARVIS запросит разрешения на фото и уведомления. Он проверяет только новые файлы в папках камеры, не сканирует всю галерею и отправляет фото в Gemini только при активном расписании. Ответ появится в уведомлении; Android может остановить монитор при выгрузке процесса.")
+                .setNegativeButton("Отмена") { _, _ -> externalCameraSwitch.isChecked = false }
+                .setPositiveButton("Продолжить") { _, _ -> requestExternalPhotoPermission() }
+                .show()
+        }
     }
 
     private fun loadState() {
@@ -185,6 +250,12 @@ class SchoolModeActivity : Activity() {
         uploadSwitch.isChecked = Prefs.schoolAutoUpload(this)
         voiceSwitch.isChecked = Prefs.schoolVoiceResponse(this)
         historySwitch.isChecked = Prefs.schoolHistory(this)
+        val hasExternalPermission = SchoolCameraMonitor.hasImagePermission(this) &&
+            SchoolCameraMonitor.hasResultNotificationPermission(this)
+        if (Prefs.schoolExternalCamera(this) && !hasExternalPermission) {
+            Prefs.setSchoolExternalCamera(this, false)
+        }
+        externalCameraSwitch.isChecked = Prefs.schoolExternalCamera(this)
         startButton.text = "Начало: ${SchoolSchedule.formatTime(Prefs.schoolStart(this))}"
         endButton.text = "Окончание: ${SchoolSchedule.formatTime(Prefs.schoolEnd(this))}"
         zoneField.setText(Prefs.schoolZone(this))
@@ -202,6 +273,55 @@ class SchoolModeActivity : Activity() {
         zoneField.setText(Prefs.schoolZone(this))
         val model = modelField.text.toString().trim()
         if (model.isNotEmpty()) Prefs.setModel(this, model, Providers.byId("gemini"))
+        SchoolCameraMonitor.refresh(this)
+    }
+
+    private fun requestExternalPhotoPermission() {
+        val permissions = when {
+            Build.VERSION.SDK_INT >= 34 -> arrayOf(
+                android.Manifest.permission.READ_MEDIA_IMAGES,
+                android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            )
+            Build.VERSION.SDK_INT >= 33 -> arrayOf(
+                android.Manifest.permission.READ_MEDIA_IMAGES,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            )
+            else -> arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        val missing = permissions.filter {
+            checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            enableExternalCameraMonitoring()
+        } else {
+            requestPermissions(missing.toTypedArray(), REQ_MEDIA)
+        }
+    }
+
+    private fun enableExternalCameraMonitoring() {
+        if (!SchoolCameraMonitor.hasImagePermission(this) || !SchoolCameraMonitor.hasResultNotificationPermission(this)) {
+            Prefs.setSchoolExternalCamera(this, false)
+            externalCameraSwitch.isChecked = false
+            Toast.makeText(this, "Нужны полный доступ к фото и разрешение уведомлений для работы мониторинга.", Toast.LENGTH_LONG).show()
+            return
+        }
+        Prefs.setSchoolCameraMonitorSince(this, (System.currentTimeMillis() / 1000L) * 1000L - 1000L)
+        Prefs.setSchoolExternalCamera(this, true)
+        externalCameraSwitch.isChecked = true
+        SchoolCameraMonitor.refresh(this)
+        Toast.makeText(this, "Мониторинг новых фото камеры включён. Android может остановить его при завершении процесса.", Toast.LENGTH_LONG).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_MEDIA) return
+        if (SchoolCameraMonitor.hasImagePermission(this) && SchoolCameraMonitor.hasResultNotificationPermission(this)) enableExternalCameraMonitoring()
+        else {
+            Prefs.setSchoolExternalCamera(this, false)
+            externalCameraSwitch.isChecked = false
+            Toast.makeText(this, "Мониторинг не включён: разрешение на фото не предоставлено.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun chooseTime(start: Boolean) {
@@ -276,7 +396,7 @@ class SchoolModeActivity : Activity() {
             return showStatus("CHECKING SCHEDULE · Снимок оставлен на устройстве, не отправлен")
         }
         showStatus("UPLOADING TO GEMINI · Подготовка фотографии")
-        val jpeg = runCatching { readScaledJpeg(uri) }.getOrElse {
+        val jpeg = runCatching { SchoolImageCompressor.fromUri(this, uri) }.getOrElse {
             imageUri = null
             return showStatus("UPLOAD FAILED · Не удалось прочитать/сжать фотографию")
         }
@@ -302,7 +422,7 @@ class SchoolModeActivity : Activity() {
                     val failed = answer.startsWith("UPLOAD FAILED:")
                     showStatus(if (failed) answer else "RESPONSE RECEIVED · $model\n\n$answer")
                     retryButton.visibility = if (failed) View.VISIBLE else View.GONE
-                    if (Prefs.schoolHistory(this)) saveHistory(model, answer, failed)
+                    SchoolHistoryStore.add(this, model, answer, failed)
                     if (!failed && Prefs.schoolVoiceResponse(this)) tts?.speak(answer)
                 }
             }
@@ -314,62 +434,13 @@ class SchoolModeActivity : Activity() {
         }
     }
 
-    private fun readScaledJpeg(uri: Uri): ByteArray {
-        val source = contentResolver.openInputStream(uri) ?: error("Фото недоступно")
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        source.use { BitmapFactory.decodeStream(it, null, bounds) }
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Неверное изображение" }
-        var sample = 1
-        while (bounds.outWidth / sample > MAX_SIDE * 2 || bounds.outHeight / sample > MAX_SIDE * 2) sample *= 2
-        val bitmap = contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: error("Не удалось декодировать фото")
-        val scaled = if (bitmap.width > MAX_SIDE || bitmap.height > MAX_SIDE) {
-            val factor = minOf(MAX_SIDE.toFloat() / bitmap.width, MAX_SIDE.toFloat() / bitmap.height)
-            Bitmap.createScaledBitmap(bitmap, (bitmap.width * factor).toInt(), (bitmap.height * factor).toInt(), true)
-                .also { if (it !== bitmap) bitmap.recycle() }
-        } else bitmap
-        try {
-            var quality = 84
-            var bytes: ByteArray
-            do {
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                bytes = out.toByteArray()
-                quality -= 10
-            } while (bytes.size > MAX_JPEG_BYTES && quality >= 44)
-            require(bytes.size <= MAX_JPEG_BYTES) { "Фото не удалось уменьшить до 6 МБ" }
-            return bytes
-        } finally {
-            scaled.recycle()
-        }
-    }
-
-    private fun saveHistory(model: String, answer: String, failed: Boolean) {
-        val prefs = getSharedPreferences(PREF_HISTORY, MODE_PRIVATE)
-        val old = runCatching { JSONArray(prefs.getString(KEY_HISTORY, "[]")) }.getOrDefault(JSONArray())
-        val updated = JSONArray().put(JSONObject()
-            .put("time", System.currentTimeMillis())
-            .put("model", model)
-            .put("status", if (failed) "UPLOAD FAILED" else "RESPONSE RECEIVED")
-            .put("answer", answer.take(4000)))
-        for (i in 0 until minOf(old.length(), MAX_HISTORY - 1)) updated.put(old.optJSONObject(i))
-        val encrypted = Prefs.encryptLocalData(updated.toString()) ?: return showStatus(
-            "История не сохранена: Android Keystore недоступен"
-        )
-        prefs.edit().putString(KEY_HISTORY, encrypted).apply()
-    }
-
     private fun showHistory() {
-        val records = runCatching {
-            val encrypted = getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).getString(KEY_HISTORY, "").orEmpty()
-            JSONArray(Prefs.decryptLocalData(encrypted))
-        }.getOrDefault(JSONArray())
-        if (records.length() == 0) return showStatus("История пуста или отключена")
+        val records = SchoolHistoryStore.records(this)
+        if (records.isEmpty()) return showStatus("История пуста или отключена")
         val text = buildString {
-            for (i in 0 until records.length()) {
-                val row = records.optJSONObject(i) ?: continue
-                val time = Instant.ofEpochMilli(row.optLong("time")).atZone(ZoneId.of(Prefs.schoolZone(this@SchoolModeActivity)))
+            for (row in records.asReversed()) {
+                val time = Instant.ofEpochMilli(row.optLong("time"))
+                    .atZone(ZoneId.of(Prefs.schoolZone(this@SchoolModeActivity)))
                     .format(DateTimeFormatter.ofPattern("dd.MM HH:mm", Locale.getDefault()))
                 append(time).append(" · ").append(row.optString("model")).append(" · ")
                     .append(row.optString("status")).append("\n")

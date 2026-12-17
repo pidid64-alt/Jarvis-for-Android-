@@ -12,6 +12,7 @@ object Notify {
 
     const val CH_REMINDERS = "jarvis_reminders"
     const val CH_AUTO = "jarvis_auto"
+    const val CH_SCHOOL = "jarvis_school_results"
     private const val ID_REMINDER_BASE = 4200
 
     fun createChannels(c: Context) {
@@ -50,6 +51,36 @@ object Notify {
         )
         auto.description = "Что Джарвис ответил в мессенджерах за вас"
         nm.createNotificationChannel(auto)
+
+        val school = NotificationChannel(
+            CH_SCHOOL,
+            "School Mode · результаты Gemini",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        school.description = "Уведомление о готовом ответе на новое фото из папки камеры"
+        nm.createNotificationChannel(school)
+    }
+
+    fun schoolResult(c: Context, model: String, answer: String, failed: Boolean) {
+        val intent = Intent(c, SchoolModeActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(SchoolModeActivity.EXTRA_RESULT, answer)
+            .putExtra(SchoolModeActivity.EXTRA_RESULT_MODEL, model)
+            .putExtra(SchoolModeActivity.EXTRA_RESULT_FAILED, failed)
+        val open = PendingIntent.getActivity(
+            c, 83, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (failed) "Не удалось обработать фото" else "Ответ Gemini готов"
+        val text = if (failed) "Нажмите, чтобы открыть School Mode и проверить сообщение об ошибке." else
+            "Новое фото камеры обработано. Нажмите, чтобы увидеть ответ в JARVIS."
+        val notification = Notification.Builder(c, CH_SCHOOL)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        runCatching { c.getSystemService(NotificationManager::class.java).notify(830, notification) }
     }
 
     fun reminder(c: Context, text: String) {

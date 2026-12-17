@@ -19,6 +19,7 @@ class App : Application() {
         super.onCreate()
         AutoLog.sanitizeLegacy(this)
         Notify.createChannels(this)
+        SchoolCameraMonitor.refresh(this)
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {

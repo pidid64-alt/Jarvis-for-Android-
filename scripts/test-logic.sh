@@ -56,6 +56,7 @@ if ! JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/VoiceProfile.kt" \
   "$ROOT/app/src/kz/jarvis/app/Energy.kt" \
   "$ROOT/app/src/kz/jarvis/app/EndpointSecurity.kt" \
+  "$ROOT/app/src/kz/jarvis/app/ExternalPhotoPolicy.kt" \
   "$ROOT/app/src/kz/jarvis/app/SchoolSchedule.kt" \
   "$ROOT/app/src/kz/jarvis/app/OpenWifiLogic.kt" \
   "$ROOT/app/src/kz/jarvis/app/Emotion.kt" \
