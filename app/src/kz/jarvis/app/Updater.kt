@@ -48,42 +48,82 @@ object Updater {
         "0"
     }
 
-    /** Синхронная проверка — только из фонового потока. */
+    /**
+     * Синхронная проверка — только из фонового потока.
+     *
+     * Порядок источников: свой URL из настроек → GitHub Releases → version.json
+     * в ветке main. В отчёте об ошибке видно, что именно ответил каждый адрес,
+     * иначе «сервер не ответил» ничего не объясняет.
+     */
     fun check(c: Context): Result {
-        val apiBody = try {
-            fetch(API)
-        } catch (e: Exception) {
-            null
-        }
-        var release = apiBody?.let { Update.parse(it) }
-        // релиз без APK бесполезен — тогда тоже смотрим version.json
-        if (release != null && release.apkUrl == null) release = null
-        var raw = apiBody.takeIf { release != null }
+        val log = ArrayList<String>()
 
-        if (release == null) {
-            // релизов может не быть вовсе — тогда смотрим version.json в ветке main
-            val plain = try {
-                fetch(FALLBACK)
-            } catch (e: Exception) {
-                null
-            }
-            release = plain?.let { Update.parseSimple(it) }
-            raw = plain.takeIf { release != null }
+        // 1) свой источник, если задан в настройках
+        val custom = Prefs.updateUrl(c)
+        if (custom.isNotBlank()) {
+            val got = fetch(custom)
+            log += describe(custom, got)
+            val release = got.body?.let { Update.parse(it) ?: Update.parseSimple(it) }
+            if (release != null) return finish(c, release, got.body)
         }
-        if (release == null || raw == null) {
-            return Result.Failed(
-                "Сервер обновлений не ответил, сэр. Проверьте интернет; если репозиторий " +
-                    "приватный или без релизов — APK придётся скачать вручную."
-            )
+
+        // 2) GitHub Releases
+        val api = fetch(API)
+        log += describe(API, api)
+        var release = api.body?.let { Update.parse(it) }
+        if (release != null && release.apkUrl == null) {
+            // релиз без вложенного APK бесполезен — идём дальше
+            log[log.lastIndex] = "${describe(API, api)} (в релизе нет APK)"
+            release = null
         }
-        val local = localVersion(c)
-        sp(c).edit().putString(K_CACHED, raw).apply()
+        if (release != null) return finish(c, release, api.body)
+
+        // 3) version.json в main
+        val plain = fetch(FALLBACK)
+        log += describe(FALLBACK, plain)
+        val simple = plain.body?.let { Update.parseSimple(it) }
+        if (simple != null) return finish(c, simple, plain.body)
+
+        val hint = when {
+            log.all { it.contains("404") } ->
+                "В репозитории пока нет ни релиза с APK, ни version.json в ветке main — " +
+                    "обновлению неоткуда взяться. Приложите APK к релизу на GitHub " +
+                    "или слейте ветку с version.json в main."
+            log.any { it.contains("нет связи") || it.contains("таймаут") } ->
+                "Похоже, нет интернета: ни один адрес не ответил."
+            else -> "Все источники ответили, но разобрать версию не удалось."
+        }
+        return Result.Failed(
+            "Проверить обновления не вышло, сэр. $hint\n\nЧто ответили адреса:\n" +
+                log.joinToString("\n")
+        )
+    }
+
+    private fun finish(c: Context, release: Update.Release, raw: String?): Result {
+        if (raw != null) sp(c).edit().putString(K_CACHED, raw).apply()
         Prefs.setUpdateLastCheck(c, System.currentTimeMillis())
-        return if (Update.isNewer(release.version, local)) Result.Found(release)
+        return if (Update.isNewer(release.version, localVersion(c))) Result.Found(release)
         else Result.UpToDate
     }
 
-    private fun fetch(url: String): String? {
+    /** Ответ одного адреса: код состояния и тело, либо причина сбоя. */
+    private class Got(val code: Int, val body: String?) {
+        val failed: Boolean get() = code != 200 || body == null
+    }
+
+    private fun describe(url: String, got: Got): String {
+        val name = url.replace("https://", "").take(58)
+        return if (got.code == 200 && got.body != null) "$name → 200 OK"
+        else if (got.code > 0) "$name → HTTP ${got.code}" else "$name → нет связи"
+    }
+
+    private fun fetch(url: String): Got = try {
+        rawFetch(url)
+    } catch (e: Exception) {
+        Got(-1, null)
+    }
+
+    private fun rawFetch(url: String): Got {
         var current = URL(url)
         var redirects = 0
         while (redirects < 4) {
@@ -94,7 +134,7 @@ object Updater {
             conn.setRequestProperty("Accept", "application/vnd.github+json")
             val code = conn.responseCode
             if (code in 300..399) {
-                val next = conn.getHeaderField("Location") ?: return null
+                val next = conn.getHeaderField("Location") ?: return Got(code, null)
                 conn.disconnect()
                 current = URL(current, next)
                 redirects++
@@ -102,13 +142,13 @@ object Updater {
             }
             if (code != 200) {
                 conn.disconnect()
-                return null
+                return Got(code, null)
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             conn.disconnect()
-            return text
+            return Got(code, text)
         }
-        return null
+        return Got(0, null)
     }
 
     /** Последний увиденный выпуск — чтобы «обнови джарвиса» работало без повторной проверки. */

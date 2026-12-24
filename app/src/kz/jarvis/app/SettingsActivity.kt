@@ -1250,6 +1250,24 @@ class SettingsActivity : Activity() {
         upd.addView(toggleRow("Проверять обновления при запуске", Prefs.updateAuto(this)) { on ->
             Prefs.setUpdateAuto(this, on)
         })
+        // свой источник: пригодится, если репозиторий переехал или APK лежит на своём сервере
+        val etUrl = EditText(this).apply {
+            setText(Prefs.updateUrl(this@SettingsActivity))
+            hint = "https://…/version.json (необязательно)"
+            setTextColor(getColor(R.color.text_main))
+            textSize = 13f
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val saveUrl = Ui.button(this, "Сохранить источник обновлений")
+        saveUrl.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        saveUrl.setOnClickListener {
+            Prefs.setUpdateUrl(this, etUrl.text.toString())
+            Toast.makeText(this, "Источник сохранён", Toast.LENGTH_SHORT).show()
+        }
+        upd.addView(labelled("Свой источник (URL JSON)", etUrl))
+        upd.addView(saveUrl)
 
         val status = Ui.dim(this, "")
         val check = Ui.button(this, "Проверить сейчас", filled = true)

@@ -86,6 +86,7 @@ object Prefs {
     private const val K_UPDATE_AUTO = "update_auto"
     private const val K_UPDATE_LAST = "update_last_check"
     private const val K_UPDATE_SKIP = "update_skip_version"
+    private const val K_UPDATE_URL = "update_url"
     private const val K_NET_PORT = "net_port"
 
     // секундомер
@@ -497,4 +498,10 @@ object Prefs {
 
     fun setUpdateSkipVersion(c: Context, v: String) =
         sp(c).edit().putString(K_UPDATE_SKIP, v).apply()
+
+    /** Свой источник обновлений (URL JSON). Пусто — стандартный GitHub. */
+    fun updateUrl(c: Context): String = sp(c).getString(K_UPDATE_URL, "").orEmpty()
+
+    fun setUpdateUrl(c: Context, v: String) =
+        sp(c).edit().putString(K_UPDATE_URL, v.trim()).apply()
 }
