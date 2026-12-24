@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="bg">#05070D</color>
+    <!-- фон адаптивной иконки (совпадает с тёмной подложкой мастера) -->
+    <color name="ic_launcher_background">#050915</color>
     <color name="panel">#0B1524</color>
     <color name="panel_light">#12203A</color>
     <color name="cyan">#33D6FF</color>

@@ -106,6 +106,9 @@ object CommandEngine {
         // ---------- управление самой службой ----------
         serviceCmd(ctx, s)?.let { return it }
 
+        // ---------- обновления приложения ----------
+        updates(ctx, s)?.let { return it }
+
         // ---------- восстановление интернета через публичный Wi‑Fi ----------
         // Проверяем до общего интернет-поиска: «найди вайфай без пароля» —
         // команда телефону, а не запрос поисковику.
@@ -369,7 +372,10 @@ object CommandEngine {
             • «что сегодня по плану», «что у меня завтра», «добавь встречу завтра в 15:00» — секретарь
             • «позвони маме со второй сим», «какие пропущенные звонки», «заверши звонок»
             • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
+            • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
+            • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
             • «скажи ответ», «объясни полностью», «что мне ответить» — анализ экрана
+            • «проверь обновления» — новая версия и установка прямо из Джарвиса
             • «спи 10 минут», «стоп», «что ты умеешь»
             Подробности по темам: «команды конвертера», «команды телефона», «календарные команды»,
             «команды для текста», «команды-развлечения», «команды списков», «курсы валют»,
@@ -1757,6 +1763,45 @@ object CommandEngine {
         return null
     }
 
+    // ------------------------------------------------------------ обновления
+
+    /**
+     * «Проверь обновления», «обнови джарвиса», «какая версия», автообновление.
+     * Проверка и скачивание — только в фоне, установку подтверждает система.
+     */
+    private fun updates(ctx: Context, s: String): Outcome? {
+        val version = Updater.localVersion(ctx)
+
+        if (Regex("какая (?:у тебя |твоя )?верси|версия джарвиса|когда обновлял").containsMatchIn(s)) {
+            return Outcome("Установлена версия $version, сэр. Обновления — из релизов GitHub.")
+        }
+        if (Regex("выключи автообновление|не проверяй обновления").containsMatchIn(s)) {
+            Prefs.setUpdateAuto(ctx, false)
+            return Outcome("Хорошо, сэр: сам проверять обновления не буду. " +
+                "Проверить вручную — «проверь обновления».")
+        }
+        if (Regex("включи автообновление|проверяй обновления").containsMatchIn(s)) {
+            Prefs.setUpdateAuto(ctx, true)
+            return Outcome("Включил, сэр. Буду смотреть раз в сутки при запуске.")
+        }
+        if (Regex("обнови(?:сь|ть)?(?: джарвис[а-я]*)?|установи обновление|поставь обновление")
+                .containsMatchIn(s) &&
+            !Regex("проверь|есть ли|доступн").containsMatchIn(s)
+        ) {
+            return Outcome(
+                "Проверяю и качаю обновление, сэр. Это может занять минуту.",
+                async = { c, cb -> cb(Updater.downloadAndInstall(c)) }
+            )
+        }
+        if (Regex("проверь обновлени|есть (?:ли )?обновлени|новую версию").containsMatchIn(s)) {
+            return Outcome(
+                "Проверяю обновления, сэр.",
+                async = { c, cb -> cb(Updater.checkAndSpeak(c)) }
+            )
+        }
+        return null
+    }
+
     // --------------------------------------------------- анализ экрана
 
     /**
@@ -1838,6 +1883,36 @@ object CommandEngine {
             return Outcome(NetHub.devicesSpeech(ctx))
         }
 
+        // сообщение всем устройствам сети
+        val toAll = Regex(
+            "^(?:передай|скажи|сообщи|напиши)\\s+всем(?:\\s+джарвис[а-я]*)?\\s*[,:]?\\s*" +
+                "(?:что\\s+|чтобы\\s+)?(.+)$"
+        ).find(s)
+        if (toAll != null) {
+            val body = toAll.groupValues[1].trim()
+            if (body.length < 2) return Outcome("Что передать всем, сэр?")
+            return Outcome(
+                "Передаю всем устройствам сети…",
+                async = { c, cb -> cb(NetHub.sendAll(c, body)) }
+            )
+        }
+
+        // ответ последнему, кто писал
+        val replyTo = Regex(
+            "^(?:ответь|отвечай)\\s+(?:второму\\s+)?джарвис[а-я]*\\s*[,:]?\\s*(.+)$"
+        ).find(s)
+        if (replyTo != null) {
+            val body = replyTo.groupValues[1].trim()
+            val target = NetHub.resolveTarget(ctx, "второму")
+                ?: NetHub.lastIncomingPeer(ctx)
+                ?: return Outcome("Отвечать некому, сэр: в сети нет устройств.")
+            if (body.length < 1) return Outcome("Что ответить, сэр?")
+            return Outcome(
+                "Отвечаю «${target.name}»…",
+                async = { c, cb -> cb(NetHub.sendText(c, target.deviceId, body)) }
+            )
+        }
+
         // сообщение другому Джарвису
         val textMsg = Regex(
             "^(?:передай|скажи|сообщи|напиши)\\s+(.+?)\\s+джарвис[а-я]*\\s*[,:]?\\s*(?:что\\s+|чтобы\\s+)?(.+)$"
@@ -1891,15 +1966,49 @@ object CommandEngine {
             val target = NetHub.resolveTarget(ctx, ask.groupValues[1])
                 ?: return Outcome("В сети нет устройств, сэр. Сначала подключите второй телефон.")
             val what = ask.groupValues[2]
-            val task = when {
-                Regex("заряд|батаре|аккумул|энерг").containsMatchIn(what) -> NetProtocol.Task.BATTERY
-                Regex("время|час").containsMatchIn(what) -> NetProtocol.Task.TIME
-                else -> NetProtocol.Task.STATUS
-            }
+            // «спроси у второго джарвиса про заряд / планы / память» — единая таблица
+            val task = NetProtocol.Task.fromSpeech(what) ?: NetProtocol.Task.STATUS
             return Outcome(
                 "Спрашиваю у «${target.name}», сэр.",
                 async = { c, cb -> cb(NetHub.askTask(c, target.deviceId, task)) }
             )
+        }
+
+        // «найди телефон»: громкий сигнал на втором устройстве
+        if (Regex("(?:найди|поищи|подай сигнал)(?:\\s+на)?\\s+(?:мой\\s+|этот\\s+|второй\\s+)?" +
+                "телефон|где (?:мой\\s+|второй\\s+)?(?:телефон|джарвис)")
+                .containsMatchIn(s)
+        ) {
+            val target = NetHub.lastIncomingPeer(ctx) ?: NetHub.resolveTarget(ctx, "")
+                ?: return Outcome(
+                    "Искать негде, сэр: в сети нет других устройств. Скажите «включи сеть джарвисов»."
+                )
+            return Outcome(
+                "Сигналю на «${target.name}», сэр.",
+                async = { c, cb -> cb(NetHub.askTask(c, target.deviceId, NetProtocol.Task.FIND)) }
+            )
+        }
+
+        // фонарик на втором устройстве: только если явно про Джарвиса
+        if (Regex("фонар|фонарик|вспышк").containsMatchIn(s) &&
+            Regex("джарвис|второ[йге]|устройств").containsMatchIn(s)
+        ) {
+            val target = NetHub.resolveTarget(ctx, s.substringBefore("джарвис"))
+                ?: return Outcome("В сети нет устройств, сэр. Сначала подключите второй телефон.")
+            val task = if (Regex("выключи|отключи|погаси|потуши").containsMatchIn(s))
+                NetProtocol.Task.FLASH_OFF else NetProtocol.Task.FLASH_ON
+            return Outcome(
+                "Передаю «${target.name}»…",
+                async = { c, cb -> cb(NetHub.askTask(c, target.deviceId, task)) }
+            )
+        }
+
+        // что нового из сети
+        if (Regex("что нового в сети|прочитай (?:сообщения|переписку) из сети|" +
+                "сообщения из сети|кто мне писал из сети|что писали джарвисы")
+                .containsMatchIn(s)
+        ) {
+            return Outcome(NetHub.messagesSpeech(ctx))
         }
 
         return null

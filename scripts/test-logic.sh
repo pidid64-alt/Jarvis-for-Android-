@@ -71,6 +71,7 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/NetProtocol.kt" \
   "$ROOT/app/src/kz/jarvis/app/QrCode.kt" \
   "$ROOT/app/src/kz/jarvis/app/VisionPrompt.kt" \
+  "$ROOT/app/src/kz/jarvis/app/Update.kt" \
   "$ROOT/tools/LogicTest.kt" 2>&1 | grep -v "^WARNING" | grep -v "jansi" | grep -v "native" || true
 
 if [ -z "$(find "$OUT/classes" -name '*.class')" ]; then

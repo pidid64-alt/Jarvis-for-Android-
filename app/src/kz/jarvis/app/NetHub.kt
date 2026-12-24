@@ -452,6 +452,53 @@ object NetHub {
         }
     }
 
+    /** «Скажи всем джарвисам …» — одно сообщение на все устройства сети. */
+    fun sendAll(c: Context, text: String): String {
+        val ctx = c.applicationContext
+        val clean = text.trim()
+        if (clean.isEmpty()) return "Что передать всем, сэр?"
+        val peers = NetStore.peers(ctx)
+        if (peers.isEmpty()) return "В сети пока нет других устройств, сэр."
+        var sent = 0
+        var queued = 0
+        for (peer in peers) {
+            val msg = NetProtocol.make(
+                NetProtocol.Type.TEXT_MESSAGE, NetStore.deviceId(ctx), peer.deviceId,
+                mapOf(NetProtocol.Field.TEXT to clean.take(2000),
+                    NetProtocol.Field.NAME to Prefs.netDeviceName(ctx))
+            )
+            NetStore.addOutgoing(
+                ctx,
+                NetStore.StoredMessage(peer.deviceId, peer.name, clean, msg.ts, false, msg.type.name)
+            )
+            val conn = conns[peer.deviceId]
+            if (conn != null && conn.send(msg)) sent++ else queued++
+        }
+        if (queued > 0) ensureReconnect(ctx)
+        broadcast(ctx)
+        return "Передал всем: $clean (доставлено $sent, отложено $queued)."
+    }
+
+    /** Кому отвечать по «ответь второму джарвису …» — последний, кто писал. */
+    fun lastIncomingPeer(c: Context): NetStore.Peer? {
+        val last = NetStore.inbox(c).maxByOrNull { it.at } ?: return null
+        return NetStore.peer(c, last.deviceId)
+    }
+
+    /** «Что нового в сети» — последние входящие сообщения голосом. */
+    fun messagesSpeech(c: Context, limit: Int = 3): String {
+        val inbox = NetStore.inbox(c)
+        if (inbox.isEmpty()) return "Сообщений из сети пока нет, сэр."
+        val tail = inbox.takeLast(limit.coerceIn(1, 10))
+        val sb = StringBuilder()
+        for (m in tail) {
+            val when_ = java.text.SimpleDateFormat("HH:mm", java.util.Locale("ru"))
+                .format(java.util.Date(m.at))
+            sb.append("$when_ «${m.deviceName}»: ${m.text}. ")
+        }
+        return sb.toString().trim() + if (inbox.size > tail.size) " Показал последние ${tail.size}." else ""
+    }
+
     /** Список устройств для голосового ответа. */
     fun devicesSpeech(c: Context): String {
         val peers = NetStore.peers(c)
@@ -710,10 +757,12 @@ object NetHub {
 
             NetProtocol.Type.TASK_REQUEST -> {
                 val task = msg.field(NetProtocol.Field.TASK)
-                val reply = if (!Prefs.netShareStatus(ctx)) {
-                    null
-                } else {
-                    taskAnswer(ctx, task)
+                val reply = when {
+                    // сигнал и фонарик — действия, а не выдача состояния
+                    NetProtocol.Task.isAction(task) ->
+                        if (!Prefs.netAllowActions(ctx)) null else doAction(ctx, task, peerName)
+                    !Prefs.netShareStatus(ctx) -> null
+                    else -> taskAnswer(ctx, task)
                 }
                 val response = NetProtocol.make(
                     NetProtocol.Type.TASK_RESPONSE, me, msg.from,
@@ -795,8 +844,103 @@ object NetHub {
                     .format(java.util.Date())
                 "Время на устройстве: $now."
             }
+            NetProtocol.Task.BRIEF -> Briefing.compose(
+                c, BriefingParse.Range.TODAY,
+                greeting = Prefs.netDeviceName(c), weather = null
+            ).replace("Доброе утро, сэр.", "Планы:").replace("Добрый вечер, сэр.", "Планы:")
+                .let { brief -> brief.lineSequence().take(6).joinToString(" ") }
+            NetProtocol.Task.STORAGE -> storageText(c)
+            NetProtocol.Task.NET -> {
+                val ip = localAddress()
+                "Сеть: ${network(c)}" + (if (ip != null) ", адрес $ip" else "") +
+                    ", порт ${Prefs.netPort(c)}."
+            }
+            NetProtocol.Task.PING -> "На связи, сэр."
             else -> "Готов, на связи."
         }
+    }
+
+    /** Свободное место во внутреннем хранилище — без вранья: только реальные цифры. */
+    private fun storageText(c: Context): String = try {
+        val st = android.os.StatFs(c.filesDir.absolutePath)
+        val free = st.availableBytes / (1024L * 1024L * 1024L)
+        val total = st.totalBytes / (1024L * 1024L * 1024L)
+        "Свободно $free ГБ из $total ГБ."
+    } catch (e: Exception) {
+        "Не удалось прочитать хранилище."
+    }
+
+    /**
+     * Просьбы-действия второго Джарвиса: «найди телефон», фонарик.
+     * Возвращает текст ответа либо null, если действие не поддержано.
+     */
+    private fun doAction(c: Context, task: String, fromName: String): String? = when (task) {
+        NetProtocol.Task.FIND -> {
+            ring(c, fromName)
+            "Сигналю: звоню, вибрирую и говорю «я здесь»."
+        }
+        NetProtocol.Task.FLASH_ON -> if (torch(c, true)) "Фонарик включён."
+        else "Не получилось включить фонарик: камера занята другой программой."
+        NetProtocol.Task.FLASH_OFF -> if (torch(c, false)) "Фонарик выключен."
+        else "Не получилось выключить фонарик."
+        else -> null
+    }
+
+    /** «Найди телефон»: громкий сигнал, вибрация, голос и уведомление. */
+    fun ring(c: Context, fromName: String = "") {
+        val who = fromName.ifBlank { "Второй Джарвис" }
+        val vib = try {
+            (c.getSystemService(Context.VIBRATOR_SERVICE) as android.os.Vibrator).also {
+                val pattern = longArrayOf(0, 700, 350, 700, 350, 700)
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    it.vibrate(
+                        android.os.VibrationEffect.createWaveform(pattern, 2)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    it.vibrate(pattern, 2)
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+        val tone = try {
+            android.media.RingtoneManager.getRingtone(
+                c, android.media.RingtoneManager.getDefaultUri(
+                    android.media.RingtoneManager.TYPE_ALARM
+                )
+            ).also { t -> t?.let { it.audioAttributes = audioForAlarm(); it.play() } }
+        } catch (e: Exception) {
+            null
+        }
+        Notify.networkMessage(c, who, "«$who» ищет этот телефон: сигналю.")
+        Speaker.once(c, "Я здесь, сэр. Меня ищет $who.")
+        Thread {
+            try {
+                Thread.sleep(10_000L)
+            } catch (e: InterruptedException) { }
+            try { tone?.stop() } catch (e: Exception) { }
+            try { vib?.cancel() } catch (e: Exception) { }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun audioForAlarm(): android.media.AudioAttributes =
+        android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+    /** Фонарик через CameraManager: разрешение CAMERA не нужно, но камера должна быть свободна. */
+    fun torch(c: Context, on: Boolean): Boolean = try {
+        val cm = c.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+        val id = cm.cameraIdList.firstOrNull { cam ->
+            val ch = cm.getCameraCharacteristics(cam)
+            ch.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        } ?: return false
+        cm.setTorchMode(id, on)
+        true
+    } catch (e: Exception) {
+        false
     }
 
     private fun battery(c: Context): Pair<Int, Boolean> {
@@ -1137,8 +1281,15 @@ object NetHub {
         • «включи сеть джарвисов» — открыть узел и показать код подключения
         • «какие устройства в сети», «кто подключён»
         • «передай второму джарвису, что я скоро буду»
-        • «спроси у второго джарвиса, сколько заряда» (заряд, статус, время)
+        • «скажи всем джарвисам собраться через десять минут» — сразу всем
+        • «ответь второму джарвису, что уже еду» — ответ последнему, кто писал
+        • «что нового в сети» — прочитаю последние сообщения
+        • «спроси у второго джарвиса, сколько заряда» (заряд, статус, время,
+          планы на день, свободная память, сеть и адрес)
+        • «найди телефон» — второй телефон зазвонит, завибрирует и скажет «я здесь»
+        • «включи фонарик на втором джарвисе», «выключи фонарик на втором»
         • «передай голосовое второму джарвису» — 5 секунд записи
         • «отключи сеть джарвисов»
+        Просьбы-действия (сигнал, фонарик) можно запретить в настройках сети.
     """.trimIndent()
 }

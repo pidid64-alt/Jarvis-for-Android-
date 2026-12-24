@@ -5,6 +5,7 @@ import kz.jarvis.app.BriefingParse
 import kz.jarvis.app.CallMatch
 import kz.jarvis.app.NetCrypto
 import kz.jarvis.app.NetProtocol
+import kz.jarvis.app.Update
 import kz.jarvis.app.QrCode
 import kz.jarvis.app.VisionPrompt
 import kz.jarvis.app.AutoReplyLogic
@@ -1075,6 +1076,58 @@ fun main() {
     check("постоянное сравнение различает", false, NetCrypto.sameSecret("abc", "abd"))
     check("код из 6 цифр", 6, NetCrypto.pairingCode().length)
     check("hkdf длина", 32, NetCrypto.hkdf(NetCrypto.random(16), ByteArray(0), "info".toByteArray()).size)
+
+    println("== Обновления: версии и разбор релиза ==")
+    check("v3.1.0 → 3.1.0", "3.1.0", Update.versionOf("v3.1.0"))
+    check("версия 3.1.0 новее 3.0.1", true, Update.isNewer("3.1.0", "3.0.1"))
+    check("3.0.10 новее 3.0.9", true, Update.isNewer("3.0.10", "3.0.9"))
+    check("та же версия — не новее", false, Update.isNewer("v3.0.1", "3.0.1"))
+    check("старая не новее", false, Update.isNewer("2.9.4", "3.0.1"))
+    check("3.1 новее 3.0.9", true, Update.isNewer("3.1", "3.0.9"))
+    check("числа версии", listOf(3, 1, 0), Update.numbers("v3.1.0"))
+    check("имя файла", "Jarvis-v3.1.0.apk", Update.fileFor("3.1.0"))
+    val releaseJson = """
+        {"tag_name":"v3.1.0","name":"Джарвис 3.1.0",
+         "body":"## Новое\n- Сеть: больше команд\n- Обновления \"из коробки\"",
+         "html_url":"https://github.com/pidid64-alt/Jarvis-for-Android-/releases/tag/v3.1.0",
+         "assets":[{"name":"map.png","size":10,"browser_download_url":"https://x/map.png"},
+                   {"name":"Jarvis-v3.1.0.apk","size":2505630,
+                    "browser_download_url":"https://x/Jarvis-v3.1.0.apk"}]}
+    """.trimIndent()
+    val rel = Update.parse(releaseJson)
+    check("тег разобран", "3.1.0", rel?.version)
+    check("имя выпуска", "Джарвис 3.1.0", rel?.name)
+    check("ссылка на APK", "https://x/Jarvis-v3.1.0.apk", rel?.apkUrl)
+    check("размер APK", 2505630L, rel?.apkSize)
+    check("кавычки в описании", true, rel?.notes?.contains("\"из коробки\"") == true)
+    check("страница выпуска", true, rel?.pageUrl?.endsWith("v3.1.0") == true)
+    check("без тега — null", null, Update.parse("{\"name\":\"x\"}"))
+    check("пустой ответ — null", null, Update.parse(""))
+    check("без ассетов APK нет", null,
+        Update.parse("""{"tag_name":"v9.9.9","assets":[]}""")?.apkUrl)
+    check("описание без markdown", true,
+        Update.notesPreview("## Заголовок\n- пункт **важный**").startsWith("Заголовок пункт важный"))
+    check("пустое описание", "Что изменилось — на странице выпуска.",
+        Update.notesPreview("   "))
+    check("речь: свежая версия", true,
+        Update.speech(null, "3.0.1").contains("Не понял"))
+    check("речь: обновление", true,
+        Update.speech(rel, "3.0.1").contains("Доступно обновление 3.1.0"))
+    check("речь: уже свежая", true,
+        Update.speech(rel, "3.1.0").contains("свежая версия 3.1.0"))
+
+    println("== Сеть Джарвисов: новые просьбы ==")
+    check("заряд по фразе", NetProtocol.Task.BATTERY, NetProtocol.Task.fromSpeech("сколько заряда"))
+    check("планы по фразе", NetProtocol.Task.BRIEF, NetProtocol.Task.fromSpeech("что по плану"))
+    check("память по фразе", NetProtocol.Task.STORAGE, NetProtocol.Task.fromSpeech("сколько памяти"))
+    check("сеть по фразе", NetProtocol.Task.NET, NetProtocol.Task.fromSpeech("какой оператор"))
+    check("найди телефон", NetProtocol.Task.FIND, NetProtocol.Task.fromSpeech("найди телефон"))
+    check("фонарик включить", NetProtocol.Task.FLASH_ON, NetProtocol.Task.fromSpeech("включи фонарик"))
+    check("фонарик выключить", NetProtocol.Task.FLASH_OFF,
+        NetProtocol.Task.fromSpeech("выключи фонарик"))
+    check("неизвестная просьба", null, NetProtocol.Task.fromSpeech("расскажи анекдот"))
+    check("сигнал — действие", true, NetProtocol.Task.isAction(NetProtocol.Task.FIND))
+    check("заряд — не действие", false, NetProtocol.Task.isAction(NetProtocol.Task.BATTERY))
 
     println("== QR-код для подключения ==")
     val qr = QrCode.encode("jarvis://pair?h=192.168.0.5&p=47811&k=123456")

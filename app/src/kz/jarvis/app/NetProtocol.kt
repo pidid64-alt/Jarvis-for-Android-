@@ -73,6 +73,38 @@ object NetProtocol {
         const val STATUS = "status"
         const val TIME = "time"
         const val PING = "ping"
+        const val BRIEF = "brief"          // «что у второго по плану»
+        const val STORAGE = "storage"      // свободная память
+        const val NET = "net"              // сеть и локальный адрес
+        const val FIND = "find"            // «найди телефон»: громкий сигнал
+        const val FLASH_ON = "flash_on"    // фонарик на втором устройстве
+        const val FLASH_OFF = "flash_off"
+
+        /** Просьбы-действия меняют состояние второго телефона, а не только читают. */
+        fun isAction(task: String): Boolean =
+            task == FIND || task == FLASH_ON || task == FLASH_OFF
+
+        /** Что попросить, судя по фразе после «…джарвиса»; null — не поняли. */
+        fun fromSpeech(what: String): String? {
+            val s = what.lowercase()
+            return when {
+                Regex("фонар|фонарик|вспышк|подсветк").containsMatchIn(s) ->
+                    if (Regex("выключи|отключи|погаси|потуши").containsMatchIn(s))
+                        FLASH_OFF else FLASH_ON
+                Regex("найди|ищи|искать|подай сигнал|позвони|где ты|где телефон")
+                    .containsMatchIn(s) -> FIND
+                Regex("план|календар|встреч|расписан|дела").containsMatchIn(s) -> BRIEF
+                Regex("памят|диск|хранилищ|места|свободн").containsMatchIn(s) -> STORAGE
+                Regex("оператор|сеть|сети|ip|ай-пи|вай|wi-?fi|интернет")
+                    .containsMatchIn(s) -> NET
+                Regex("заряд|батаре|аккумул|энерг").containsMatchIn(s) -> BATTERY
+                Regex("время|час|который").containsMatchIn(s) -> TIME
+                Regex("статус|состояни|как дела|всё ли хорошо|все ли хорошо")
+                    .containsMatchIn(s) -> STATUS
+                Regex("пинг|связь есть|ты на связи").containsMatchIn(s) -> PING
+                else -> null
+            }
+        }
     }
 
     data class Msg(

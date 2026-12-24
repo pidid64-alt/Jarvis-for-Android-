@@ -1213,6 +1213,9 @@ class SettingsActivity : Activity() {
         net.addView(toggleRow("Делиться состоянием (заряд, сеть)", Prefs.netShareStatus(this)) { on ->
             Prefs.setNetShareStatus(this, on)
         })
+        net.addView(toggleRow("Разрешать просьбы: сигнал, фонарик", Prefs.netAllowActions(this)) { on ->
+            Prefs.setNetAllowActions(this, on)
+        })
         val saveNet = Ui.button(this, "Сохранить настройки сети", filled = true)
         saveNet.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1231,6 +1234,66 @@ class SettingsActivity : Activity() {
         net.addView(Ui.dim(this, "Работает только в локальной сети. Все сообщения шифруются " +
             "AES-256-GCM, подключение — по одноразовому коду и подтверждению на двух устройствах."))
         root.addView(net)
+
+        addUpdateSection(root)
+    }
+
+    // ---------------------------------------------------------- обновления
+
+    /** Проверка обновлений: авто-проверка, кнопка «Проверить сейчас» и ручной APK. */
+    private fun addUpdateSection(root: LinearLayout) {
+        val upd = Ui.card(this)
+        upd.addView(Ui.title(this, "Обновления"))
+        upd.addView(Ui.dim(this, "Установлено: ${Updater.localVersion(this)}. " +
+            "Обновления берутся из релизов GitHub (${Updater.REPO}); " +
+            "скачанный APK передаётся системному установщику — подпись проверяет Android."))
+        upd.addView(toggleRow("Проверять обновления при запуске", Prefs.updateAuto(this)) { on ->
+            Prefs.setUpdateAuto(this, on)
+        })
+
+        val status = Ui.dim(this, "")
+        val check = Ui.button(this, "Проверить сейчас", filled = true)
+        check.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        check.setOnClickListener {
+            check.isEnabled = false
+            status.text = "Проверяю…"
+            Thread {
+                val result = Updater.check(applicationContext)
+                runOnUiThread {
+                    check.isEnabled = true
+                    when (result) {
+                        is Updater.Result.Found -> {
+                            status.text = "Доступна версия ${result.release.version}"
+                            Updater.showDialog(this, result.release)
+                        }
+                        Updater.Result.UpToDate ->
+                            status.text = "У вас свежая версия ${Updater.localVersion(this)}"
+                        is Updater.Result.Failed -> status.text = result.message
+                    }
+                }
+            }.start()
+        }
+        upd.addView(check)
+        upd.addView(status)
+
+        val page = Ui.button(this, "Страница выпусков")
+        page.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        page.setOnClickListener {
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/${Updater.REPO}/releases"))
+                )
+            } catch (e: Exception) {
+                Toast.makeText(this, "Нет браузера", Toast.LENGTH_LONG).show()
+            }
+        }
+        upd.addView(page)
+        root.addView(upd)
     }
 
     private fun timeField(value: String): EditText = EditText(this).apply {

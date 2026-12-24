@@ -240,6 +240,8 @@ class MainActivity : Activity() {
         // вернулись из системного окна звонка — доложим реальную длительность
         ui.postDelayed({ checkFinishedCall() }, 800)
         ui.postDelayed({ checkFinishedCall(1) }, 6000)
+        // раз в сутки тихо смотрим, не вышла ли новая версия (можно отключить)
+        ui.postDelayed({ Updater.maybeAutoCheck(this) }, 2500)
     }
 
     override fun onPause() {

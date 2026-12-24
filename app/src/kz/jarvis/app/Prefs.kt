@@ -82,6 +82,10 @@ object Prefs {
     private const val K_NET_ENABLED = "net_enabled"
     private const val K_NET_NAME = "net_device_name"
     private const val K_NET_SHARE = "net_share_status"
+    private const val K_NET_ACTIONS = "net_allow_actions"
+    private const val K_UPDATE_AUTO = "update_auto"
+    private const val K_UPDATE_LAST = "update_last_check"
+    private const val K_UPDATE_SKIP = "update_skip_version"
     private const val K_NET_PORT = "net_port"
 
     // секундомер
@@ -467,7 +471,30 @@ object Prefs {
     fun setNetShareStatus(c: Context, v: Boolean) =
         sp(c).edit().putBoolean(K_NET_SHARE, v).apply()
 
+    /** Разрешено ли второму Джарвису просить действия: сигнал, фонарик. */
+    fun netAllowActions(c: Context): Boolean = sp(c).getBoolean(K_NET_ACTIONS, true)
+    fun setNetAllowActions(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_NET_ACTIONS, v).apply()
+
     /** TCP-порт узла сети. */
     fun netPort(c: Context): Int = sp(c).getInt(K_NET_PORT, 47811)
     fun setNetPort(c: Context, v: Int) = sp(c).edit().putInt(K_NET_PORT, v).apply()
+
+    // ------------------------------------------------------------ обновления
+
+    /** Проверять обновления при запуске (раз в сутки). */
+    fun updateAuto(c: Context): Boolean = sp(c).getBoolean(K_UPDATE_AUTO, true)
+    fun setUpdateAuto(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_UPDATE_AUTO, v).apply()
+
+    fun updateLastCheck(c: Context): Long = sp(c).getLong(K_UPDATE_LAST, 0L)
+    fun setUpdateLastCheck(c: Context, v: Long) =
+        sp(c).edit().putLong(K_UPDATE_LAST, v).apply()
+
+    /** Версия, от которой пользователь отказался («позже» до следующего запуска). */
+    fun updateSkipVersion(c: Context): String =
+        sp(c).getString(K_UPDATE_SKIP, "").orEmpty()
+
+    fun setUpdateSkipVersion(c: Context, v: String) =
+        sp(c).edit().putString(K_UPDATE_SKIP, v).apply()
 }
