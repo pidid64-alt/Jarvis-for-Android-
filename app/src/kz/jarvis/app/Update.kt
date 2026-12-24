@@ -71,6 +71,28 @@ object Update {
     }
 
     /**
+     * Разбор списка релизов (`/releases`): берём первый, к которому приложен APK.
+     *
+     * Список нужен потому, что `/releases/latest` игнорирует предварительные
+     * выпуски: если APK приложен к prerelease, «последнего» релиза просто нет.
+     */
+    fun parseAny(json: String?): Release? {
+        val body = json.orEmpty()
+        if (body.isBlank()) return null
+        val marks = Regex("\"tag_name\"").findAll(body).map { it.range.first }.toList()
+        if (marks.isEmpty()) return parseSimple(body)
+        var firstWithoutApk: Release? = null
+        for ((i, mark) in marks.withIndex()) {
+            val start = body.lastIndexOf('{', mark).coerceAtLeast(0)
+            val end = if (i + 1 < marks.size) marks[i + 1] else body.length
+            val release = parse(body.substring(start, end)) ?: continue
+            if (release.apkUrl != null) return release
+            if (firstWithoutApk == null) firstWithoutApk = release
+        }
+        return firstWithoutApk
+    }
+
+    /**
      * Разбор простого `version.json` из репозитория:
      * `{"version":"3.1.0","notes":"…","apk":"https://…/Jarvis-v3.1.0.apk","size":123}`.
      * Нужен, когда релизов на GitHub ещё нет, а обновлять уже хочется.

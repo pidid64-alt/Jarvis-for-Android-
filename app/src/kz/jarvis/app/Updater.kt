@@ -24,6 +24,9 @@ object Updater {
     const val REPO = "pidid64-alt/Jarvis-for-Android-"
     const val API = "https://api.github.com/repos/$REPO/releases/latest"
 
+    /** Список релизов: в отличие от `/latest` видит и предварительные выпуски. */
+    const val API_LIST = "https://api.github.com/repos/$REPO/releases?per_page=10"
+
     /** Запасной вариант: обычный JSON в репозитории (когда релизов ещё нет). */
     const val FALLBACK = "https://raw.githubusercontent.com/$REPO/main/version.json"
 
@@ -67,13 +70,13 @@ object Updater {
             if (release != null) return finish(c, release, got.body)
         }
 
-        // 2) GitHub Releases
-        val api = fetch(API)
-        log += describe(API, api)
-        var release = api.body?.let { Update.parse(it) }
+        // 2) GitHub Releases — список, чтобы видеть и предварительные выпуски
+        val api = fetch(API_LIST)
+        log += describe(API_LIST, api)
+        var release = api.body?.let { Update.parseAny(it) }
         if (release != null && release.apkUrl == null) {
             // релиз без вложенного APK бесполезен — идём дальше
-            log[log.lastIndex] = "${describe(API, api)} (в релизе нет APK)"
+            log[log.lastIndex] = "${describe(API_LIST, api)} (в релизах нет APK)"
             release = null
         }
         if (release != null) return finish(c, release, api.body)
