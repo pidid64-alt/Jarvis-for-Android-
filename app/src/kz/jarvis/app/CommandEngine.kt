@@ -88,6 +88,11 @@ object CommandEngine {
 
         greeting(s)?.let { return it }
 
+        // ---------- отложенные подтверждения: календарь и выбор контакта ----------
+        // Проверяем раньше всего: «подтверждаю», «второму», ответ временем
+        // должны попасть в начатое действие, а не в общий разбор фраз.
+        pendingAction(ctx, s)?.let { return it }
+
         // «что ты умеешь», «помощь», «команды конвертера», «что умеешь по телефону»…
         if (Regex("что (?:ты )?умеешь|что (?:ты )?можешь|что можно сказать|помощь|справк|^help$|команд[а-я]*")
                 .containsMatchIn(s)
@@ -101,10 +106,22 @@ object CommandEngine {
         // ---------- управление самой службой ----------
         serviceCmd(ctx, s)?.let { return it }
 
+        // ---------- обновления приложения ----------
+        updates(ctx, s)?.let { return it }
+
         // ---------- восстановление интернета через публичный Wi‑Fi ----------
         // Проверяем до общего интернет-поиска: «найди вайфай без пароля» —
         // команда телефону, а не запрос поисковику.
         openWifi(ctx, s)?.let { return it }
+
+        // ---------- анализ экрана: «скажи ответ», «что мне ответить» ----------
+        screenIntel(ctx, s)?.let { return it }
+
+        // ---------- сеть Джарвисов: устройства, сообщения, задачи ----------
+        jarvisNet(ctx, s)?.let { return it }
+
+        // ---------- ежедневный доклад и календарь ----------
+        briefing(ctx, s)?.let { return it }
 
         // ---------- голос Джарвиса (включая эмоции: разбираются внутри voice) ----------
         voice(ctx, s)?.let { return it }
@@ -170,6 +187,7 @@ object CommandEngine {
         waSend(ctx, s)?.let { return it }
         sms(ctx, s)?.let { return it }
         SystemCommands.share(ctx, s)?.let { return it }
+        callExtras(ctx, s)?.let { return it }
         call(ctx, s)?.let { return it }
         SystemCommands.callLog(ctx, s)?.let { return it }
 
@@ -295,13 +313,17 @@ object CommandEngine {
         Regex("конверт|перевод величин|единиц").containsMatchIn(s) -> "units"
         Regex("валют|курс").containsMatchIn(s) -> "rates"
         Regex("посч|калькуля|математ|расч|арифметик").containsMatchIn(s) -> "math"
+        Regex("сеть джарвис|джарвисов|устройств[а-я]* в сети|подключ[её]нн").containsMatchIn(s) -> "net"
+        Regex("анализ экрана|скриншот|скрин|на экране").containsMatchIn(s) -> "screen"
+        Regex("звонк|сим-?карт|набрать|перезвон").containsMatchIn(s) -> "calls"
         Regex("телефон|устройств|системн|настро").containsMatchIn(s) -> "system"
         Regex("календар|дата|время|дн").containsMatchIn(s) -> "dates"
         Regex("развлеч|шутк|игр|случа|анекдот").containsMatchIn(s) -> "fun"
         Regex("текст|слов|букв|морзе").containsMatchIn(s) -> "text"
         Regex("списк|покупк|заметк").containsMatchIn(s) -> "lists"
         Regex("голос|тембр|озвуч|эмоци").containsMatchIn(s) -> "voice"
-        Regex("презентац|доклад|реферат|поиск инфы|клод|исследован").containsMatchIn(s) -> "research"
+        Regex("презентац|реферат|поиск инфы|клод|исследован").containsMatchIn(s) -> "research"
+        Regex("план|доклад|календар|секретар|событ|расписан").containsMatchIn(s) -> "brief"
         else -> null
     }
 
@@ -317,6 +339,10 @@ object CommandEngine {
         "lists" -> listsHelp()
         "voice" -> voiceHelp()
         "research" -> researchHelp()
+        "brief" -> Briefing.help()
+        "calls" -> SmartCall.help()
+        "net" -> NetHub.help()
+        "screen" -> ScreenIntel.help()
         else -> """
             Умею, сэр:
             • «включи/выключи фонарик», «фонарик на 10 секунд», «громче/тише», «громкость 40 процентов»
@@ -343,10 +369,18 @@ object CommandEngine {
             • «какой у тебя провайдер», «смени провайдера», «настройки Джарвиса»
             • «включи непрерывный диалог» — говорить подряд, без повторного «Джарвис»
             • «включи автоответ» — сам отвечу в WhatsApp/Telegram; «добавь правило: никогда не отвечай маме»
+            • «что сегодня по плану», «что у меня завтра», «добавь встречу завтра в 15:00» — секретарь
+            • «позвони маме со второй сим», «какие пропущенные звонки», «заверши звонок»
+            • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
+            • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
+            • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
+            • «скажи ответ», «объясни полностью», «что мне ответить» — анализ экрана
+            • «проверь обновления» — новая версия и установка прямо из Джарвиса
             • «спи 10 минут», «стоп», «что ты умеешь»
             Подробности по темам: «команды конвертера», «команды телефона», «календарные команды»,
             «команды для текста», «команды-развлечения», «команды списков», «курсы валют»,
-            «команды голоса», «команды презентаций».
+            «команды голоса», «команды презентаций», «команды доклада», «команды звонков»,
+            «команды сети», «команды анализа экрана».
             На всё остальное отвечу своими словами — провайдера ИИ (Gemini, OpenAI,
             OpenRouter, DeepSeek, Groq, Mistral, Claude или локальную Ollama) выбираете
             сами: «смени провайдера».
@@ -1696,74 +1730,464 @@ object CommandEngine {
         return Outcome("Не нашёл приложение «$t», сэр.")
     }
 
-    // ------------------------------------------------------- связь: звонок / смс
+    // --------------------------------------- отложенные действия и выбор
 
-    private fun call(ctx: Context, s: String): Outcome? {
-        Regex("позвони (?:по )?(?:номеру\\s+)?([+\\d][\\d\\s()-]{5,})").find(s)?.let { m ->
-            val num = m.groupValues[1].trim()
-            val i = dialIntent(ctx, num)
-            return Outcome("Набираю $num.", i)
-        }
-        Regex("^(?:позвони|набери|вызови|позвонить)(?:\\s+(?:на|по|в))?\\s+(.+)$")
-            .find(s)?.let { m ->
-                val name = m.groupValues[1].trim()
-                return callContact(ctx, name)
+    /**
+     * «Подтверждаю»/«второму»/«в 15:00» — ответ на начатое действие.
+     * Возвращает null, если ничего не ждёт ответа: тогда фраза идёт дальше.
+     */
+    private fun pendingAction(ctx: Context, s: String): Outcome? {
+        if (SmartCall.hasChoice()) {
+            if (Regex("^(?:отмена|отмени|никому|не надо|нет)$").matches(s)) {
+                SmartCall.clearChoice()
+                return Outcome("Хорошо, никому не звоню, сэр.")
             }
+            val looksLikeChoice = CallMatch.ordinal(s) != null ||
+                SmartCall.choiceNames().any { CallMatch.score(s, it) > 0 }
+            if (looksLikeChoice) {
+                SmartCall.resolveChoice(ctx, s)?.let { return it }
+            }
+            return null
+        }
+
+        val p = Briefing.pending(ctx) ?: return null
+        if (BriefingParse.decline(s)) {
+            Briefing.clearPending(ctx)
+            return Outcome("Отменил, сэр.")
+        }
+        if (BriefingParse.confirm(s)) return Outcome(Briefing.confirmPending(ctx))
+        if (p.action == "add" && p.start == 0L) {
+            val at = BriefingParse.clockAnswer(s, System.currentTimeMillis())
+            if (at != null) return Outcome(Briefing.setPendingTime(ctx, at))
+        }
         return null
     }
 
-    private fun dialIntent(ctx: Context, num: String): Intent {
-        val direct = ctx is Activity ||
-            ctx.checkSelfPermission(android.Manifest.permission.CALL_PHONE) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        val i = (if (direct) Intent(Intent.ACTION_CALL) else Intent(Intent.ACTION_DIAL))
-            .setData(Uri.parse("tel:$num")).withTask(ctx)
-        if (direct && i.action == Intent.ACTION_CALL && Prefs.callSimFirst(ctx)) {
-            preferSimFirst(ctx, i)
-        }
-        return i
-    }
+    // ------------------------------------------------------------ обновления
 
     /**
-     * Двух SIM: добавляет в интент звонка «звонить первой SIM», чтобы система
-     * не спрашивала «какой картой звонить» каждый раз.
+     * «Проверь обновления», «обнови джарвиса», «какая версия», автообновление.
+     * Проверка и скачивание — только в фоне, установку подтверждает система.
      */
-    private fun preferSimFirst(ctx: Context, i: Intent) {
-        try {
-            val tm = ctx.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
-            val accounts = tm.callCapablePhoneAccounts
-            if (accounts.isNullOrEmpty()) return
-            i.putExtra(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, accounts[0])
-            // подстраховка для прошивок, которые смотрят старые ключи слота
-            i.putExtra("com.android.phone.extra.slot", 0)
-            i.putExtra("com.android.phone.force.slot", true)
-        } catch (e: SecurityException) {
-            // список SIM без разрешения не отдать: просим его один раз
-            if (ctx is Activity &&
-                ctx.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                try {
-                    ctx.requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE), 43)
-                } catch (e2: Exception) { }
-            }
-        } catch (e: Exception) {
-            // нет телефонии/одна SIM — звонок пойдёт как обычно
-        }
-    }
+    private fun updates(ctx: Context, s: String): Outcome? {
+        val version = Updater.localVersion(ctx)
 
-    private fun callContact(ctx: Context, name: String): Outcome {
-        if (!hasContacts(ctx)) return contactsNeeded(ctx)
-        val num = contactNumber(ctx, name)
-        if (num == null) {
+        if (Regex("какая (?:у тебя |твоя )?верси|версия джарвиса|когда обновлял").containsMatchIn(s)) {
+            return Outcome("Установлена версия $version, сэр. Обновления — из релизов GitHub.")
+        }
+        if (Regex("выключи автообновление|не проверяй обновления").containsMatchIn(s)) {
+            Prefs.setUpdateAuto(ctx, false)
+            return Outcome("Хорошо, сэр: сам проверять обновления не буду. " +
+                "Проверить вручную — «проверь обновления».")
+        }
+        if (Regex("включи автообновление|проверяй обновления").containsMatchIn(s)) {
+            Prefs.setUpdateAuto(ctx, true)
+            return Outcome("Включил, сэр. Буду смотреть раз в сутки при запуске.")
+        }
+        if (Regex("обнови(?:сь|ть)?(?: джарвис[а-я]*)?|установи обновление|поставь обновление")
+                .containsMatchIn(s) &&
+            !Regex("проверь|есть ли|доступн").containsMatchIn(s)
+        ) {
             return Outcome(
-                "Контакт «$name» не найден. Открываю номеронабиратель.",
-                Intent(Intent.ACTION_DIAL).withTask(ctx)
+                "Проверяю и качаю обновление, сэр. Это может занять минуту.",
+                async = { c, cb -> cb(Updater.downloadAndInstall(c)) }
             )
         }
-        val i = dialIntent(ctx, num)
-        val verb = if (i.action == Intent.ACTION_CALL) "Звоню" else "Номер готов — жмите вызов"
-        return Outcome("$verb: $name.", i)
+        if (Regex("проверь обновлени|есть (?:ли )?обновлени|новую версию").containsMatchIn(s)) {
+            return Outcome(
+                "Проверяю обновления, сэр.",
+                async = { c, cb -> cb(Updater.checkAndSpeak(c)) }
+            )
+        }
+        return null
+    }
+
+    // --------------------------------------------------- анализ экрана
+
+    /**
+     * «Скажи ответ», «объясни полностью», «что мне ответить»,
+     * «проанализируй экран полностью». Снимок — только с разрешения системы.
+     */
+    private fun screenIntel(ctx: Context, s: String): Outcome? {
+        if (Regex("не отправляй (?:снимки|экран|скриншот)|выключи (?:отправку )?(?:снимков|экрана) в ии")
+                .containsMatchIn(s)
+        ) {
+            Prefs.setScreenSendImage(ctx, false)
+            return Outcome("Хорошо, сэр: снимки экрана больше не уходят в ИИ.")
+        }
+        if (Regex("разреши (?:отправку )?(?:снимков|экрана)|включи отправку снимков")
+                .containsMatchIn(s)
+        ) {
+            Prefs.setScreenSendImage(ctx, true)
+            return Outcome("Отправка снимков экрана в ИИ включена, сэр. " +
+                "Разрешение на снимок по-прежнему спрашивает система.")
+        }
+        if (Regex("нет доступа к экрану|что с анализом экрана").containsMatchIn(s)) {
+            return Outcome(
+                ScreenIntel.lastError ?: "Анализ экрана работает: скажите «скажи ответ»."
+            )
+        }
+        val mode = VisionPrompt.modeOf(s) ?: return null
+        return ScreenIntel.outcome(ctx, mode, s)
+    }
+
+    // ----------------------------------------------------- сеть Джарвисов
+
+    /**
+     * «Сеть Джарвисов»: включение узла, список устройств, сообщения другому
+     * Джарвису и запросы о его состоянии.
+     */
+    private fun jarvisNet(ctx: Context, s: String): Outcome? {
+        val mentionsNet = Regex("сеть джарвис|джарвис сеть|сеть джарвисов|джарвисов сеть")
+            .containsMatchIn(s)
+
+        // включить / выключить узел
+        if (mentionsNet || Regex("включи сеть|запусти сеть").containsMatchIn(s)) {
+            if (Regex("выключи|отключи|останови|закрой").containsMatchIn(s)) {
+                return Outcome(
+                    "Выключаю сеть Джарвисов, сэр. Подключённые устройства потеряют связь.",
+                    async = { c, cb -> NetHub.stop(c); cb("Сеть Джарвисов выключена, сэр.") }
+                )
+            }
+            if (Regex("включи|запусти|подними|открой").containsMatchIn(s)) {
+                return Outcome(
+                    "Запускаю сеть Джарвисов, сэр.",
+                    async = { c, cb ->
+                        val started = NetHub.start(c)
+                        val invite = NetHub.invite(c)
+                        val code = invite?.code ?: NetStore.pairCode(c)
+                        cb(
+                            "$started\nКод подключения: $code. " +
+                                "Откройте «Сеть Джарвисов» в приложении — там QR-код для второго телефона."
+                        )
+                    }
+                )
+            }
+            if (Regex("код|приглаш|qr|куар").containsMatchIn(s)) {
+                val invite = NetHub.invite(ctx)
+                return if (invite == null) {
+                    Outcome("Не вижу локальный адрес, сэр. Проверьте, что телефон в Wi-Fi.")
+                } else {
+                    Outcome(
+                        "Код подключения: ${invite.code}. Адрес ${invite.host}:${invite.port}. " +
+                            "QR-код — в разделе «Сеть Джарвисов»."
+                    )
+                }
+            }
+        }
+
+        // список устройств
+        if (Regex("какие устройства|кто (?:сейчас )?(?:подключ|в сети)|устройства в сети|" +
+                "список устройств|кто в сети джарвис").containsMatchIn(s)
+        ) {
+            return Outcome(NetHub.devicesSpeech(ctx))
+        }
+
+        // сообщение всем устройствам сети
+        val toAll = Regex(
+            "^(?:передай|скажи|сообщи|напиши)\\s+всем(?:\\s+джарвис[а-я]*)?\\s*[,:]?\\s*" +
+                "(?:что\\s+|чтобы\\s+)?(.+)$"
+        ).find(s)
+        if (toAll != null) {
+            val body = toAll.groupValues[1].trim()
+            if (body.length < 2) return Outcome("Что передать всем, сэр?")
+            return Outcome(
+                "Передаю всем устройствам сети…",
+                async = { c, cb -> cb(NetHub.sendAll(c, body)) }
+            )
+        }
+
+        // ответ последнему, кто писал
+        val replyTo = Regex(
+            "^(?:ответь|отвечай)\\s+(?:второму\\s+)?джарвис[а-я]*\\s*[,:]?\\s*(.+)$"
+        ).find(s)
+        if (replyTo != null) {
+            val body = replyTo.groupValues[1].trim()
+            val target = NetHub.resolveTarget(ctx, "второму")
+                ?: NetHub.lastIncomingPeer(ctx)
+                ?: return Outcome("Отвечать некому, сэр: в сети нет устройств.")
+            if (body.length < 1) return Outcome("Что ответить, сэр?")
+            return Outcome(
+                "Отвечаю «${target.name}»…",
+                async = { c, cb -> cb(NetHub.sendText(c, target.deviceId, body)) }
+            )
+        }
+
+        // сообщение другому Джарвису
+        val textMsg = Regex(
+            "^(?:передай|скажи|сообщи|напиши)\\s+(.+?)\\s+джарвис[а-я]*\\s*[,:]?\\s*(?:что\\s+|чтобы\\s+)?(.+)$"
+        ).find(s)
+        if (textMsg != null) {
+            val targetText = textMsg.groupValues[1]
+            val body = textMsg.groupValues[2].trim()
+            val target = NetHub.resolveTarget(ctx, targetText)
+                ?: return Outcome(
+                    "В сети пока нет устройств, сэр. Скажите «включи сеть джарвисов» " +
+                        "и подключите второй телефон."
+                )
+            if (body.length < 1) return Outcome("Что именно передать, сэр?")
+            return Outcome(
+                "Передаю «${target.name}»…",
+                async = { c, cb -> cb(NetHub.sendText(c, target.deviceId, body)) }
+            )
+        }
+
+        // голосовое сообщение
+        val voiceMsg = Regex(
+            "^(?:передай|отправь)\\s+голосовое\\s+(.+?)\\s+джарвис[а-я]*\\s*$"
+        ).find(s)
+        if (voiceMsg != null) {
+            val target = NetHub.resolveTarget(ctx, voiceMsg.groupValues[1])
+                ?: return Outcome("В сети нет устройств, сэр. Сначала подключите второй телефон.")
+            if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                return Outcome("Для голосового сообщения нужен доступ к микрофону, сэр.")
+            }
+            return Outcome(
+                "Записываю голосовое для «${target.name}», сэр. Говорите.",
+                async = { c, cb ->
+                    WakeWordService.pauseMic(c)
+                    try {
+                        Thread.sleep(350)
+                        cb(NetHub.sendVoice(c, target.deviceId, 5))
+                    } finally {
+                        WakeWordService.resumeMic(c)
+                    }
+                }
+            )
+        }
+
+        // запрос состояния другого Джарвиса
+        val ask = Regex(
+            "^(?:спроси|узнай|поинтересуйся)\\s+(?:у\\s+)?(.+?)\\s+джарвис[а-я]*\\s*[,:]?\\s*(.*)$"
+        ).find(s)
+        if (ask != null) {
+            val target = NetHub.resolveTarget(ctx, ask.groupValues[1])
+                ?: return Outcome("В сети нет устройств, сэр. Сначала подключите второй телефон.")
+            val what = ask.groupValues[2]
+            // «спроси у второго джарвиса про заряд / планы / память» — единая таблица
+            val task = NetProtocol.Task.fromSpeech(what) ?: NetProtocol.Task.STATUS
+            return Outcome(
+                "Спрашиваю у «${target.name}», сэр.",
+                async = { c, cb -> cb(NetHub.askTask(c, target.deviceId, task)) }
+            )
+        }
+
+        // «найди телефон»: громкий сигнал на втором устройстве
+        if (Regex("(?:найди|поищи|подай сигнал)(?:\\s+на)?\\s+(?:мой\\s+|этот\\s+|второй\\s+)?" +
+                "телефон|где (?:мой\\s+|второй\\s+)?(?:телефон|джарвис)")
+                .containsMatchIn(s)
+        ) {
+            val target = NetHub.lastIncomingPeer(ctx) ?: NetHub.resolveTarget(ctx, "")
+                ?: return Outcome(
+                    "Искать негде, сэр: в сети нет других устройств. Скажите «включи сеть джарвисов»."
+                )
+            return Outcome(
+                "Сигналю на «${target.name}», сэр.",
+                async = { c, cb -> cb(NetHub.askTask(c, target.deviceId, NetProtocol.Task.FIND)) }
+            )
+        }
+
+        // фонарик на втором устройстве: только если явно про Джарвиса
+        if (Regex("фонар|фонарик|вспышк").containsMatchIn(s) &&
+            Regex("джарвис|второ[йге]|устройств").containsMatchIn(s)
+        ) {
+            val target = NetHub.resolveTarget(ctx, s.substringBefore("джарвис"))
+                ?: return Outcome("В сети нет устройств, сэр. Сначала подключите второй телефон.")
+            val task = if (Regex("выключи|отключи|погаси|потуши").containsMatchIn(s))
+                NetProtocol.Task.FLASH_OFF else NetProtocol.Task.FLASH_ON
+            return Outcome(
+                "Передаю «${target.name}»…",
+                async = { c, cb -> cb(NetHub.askTask(c, target.deviceId, task)) }
+            )
+        }
+
+        // что нового из сети
+        if (Regex("что нового в сети|прочитай (?:сообщения|переписку) из сети|" +
+                "сообщения из сети|кто мне писал из сети|что писали джарвисы")
+                .containsMatchIn(s)
+        ) {
+            return Outcome(NetHub.messagesSpeech(ctx))
+        }
+
+        return null
+    }
+
+    // -------------------------------------------- ежедневный доклад и календарь
+
+    /**
+     * «Что сегодня по плану», «что у меня завтра», «добавь встречу…»,
+     * «перенеси…», «удали событие…», настройки доклада и тихих часов.
+     */
+    private fun briefing(ctx: Context, s: String): Outcome? {
+        briefSettings(ctx, s)?.let { return it }
+
+        // события календаря голосом
+        BriefingParse.newEvent(s, System.currentTimeMillis())?.let { parsed ->
+            return Outcome(
+                "Секунду, сэр.",
+                async = { c, cb -> cb(Briefing.addByVoice(c, parsed)) }
+            )
+        }
+        BriefingParse.moveEvent(s, System.currentTimeMillis())?.let { move ->
+            return Outcome(
+                "Ищу событие, сэр.",
+                async = { c, cb -> cb(Briefing.moveByVoice(c, move)) }
+            )
+        }
+        BriefingParse.deleteEvent(s)?.let { query ->
+            return Outcome(
+                "Ищу событие, сэр.",
+                async = { c, cb -> cb(Briefing.deleteByVoice(c, query)) }
+            )
+        }
+
+        val kind = BriefingParse.kindOf(s)
+        val range = when (kind) {
+            BriefingParse.Kind.EVENING -> BriefingParse.Range.TOMORROW
+            BriefingParse.Kind.MORNING -> BriefingParse.Range.TODAY
+            else -> BriefingParse.rangeOf(s)
+        } ?: return null
+
+        return Outcome(
+            if (kind == null) "Собираю расписание, сэр." else "Готовлю доклад, сэр.",
+            async = { c, cb ->
+                val weather = if (Prefs.briefingWeather(c) && range != BriefingParse.Range.WEEK) {
+                    try { Weather.fetch("") } catch (e: Exception) { null }
+                } else null
+                val greeting = when (kind) {
+                    BriefingParse.Kind.MORNING -> "Доброе утро, сэр."
+                    BriefingParse.Kind.EVENING -> "Добрый вечер, сэр."
+                    else -> null
+                }
+                cb(Briefing.compose(c, range, System.currentTimeMillis(), weather, greeting))
+            }
+        )
+    }
+
+    /** Настройки доклада: время, включение, тихие часы. */
+    private fun briefSettings(ctx: Context, s: String): Outcome? {
+        val morning = Regex("утренн").containsMatchIn(s)
+        val evening = Regex("вечерн").containsMatchIn(s)
+        val quiet = Regex("тих[а-я]* час").containsMatchIn(s)
+
+        if (quiet) {
+            val range = Regex(
+                "с\\s+(\\d{1,2}(?::\\d{2})?)\\s+до\\s+(\\d{1,2}(?::\\d{2})?)"
+            ).find(s)
+            if (range != null) {
+                val from = BriefingParse.minuteOfDay(range.groupValues[1])
+                val to = BriefingParse.minuteOfDay(range.groupValues[2])
+                if (from != null && to != null) {
+                    Prefs.setQuietOn(ctx, true)
+                    Prefs.setQuietFrom(ctx, BriefingParse.clockText(from))
+                    Prefs.setQuietTo(ctx, BriefingParse.clockText(to))
+                    return Outcome(
+                        "Тихие часы: с ${BriefingParse.clockText(from)} до " +
+                            "${BriefingParse.clockText(to)}, сэр. В это время доклад не звучит."
+                    )
+                }
+            }
+            if (Regex("выключи|отключи").containsMatchIn(s)) {
+                Prefs.setQuietOn(ctx, false)
+                return Outcome("Тихие часы выключены, сэр.")
+            }
+            if (Regex("включи").containsMatchIn(s)) {
+                Prefs.setQuietOn(ctx, true)
+                return Outcome(
+                    "Тихие часы включены: с ${Prefs.quietFrom(ctx)} до ${Prefs.quietTo(ctx)}."
+                )
+            }
+            return Outcome(
+                if (Prefs.quietOn(ctx))
+                    "Тихие часы: с ${Prefs.quietFrom(ctx)} до ${Prefs.quietTo(ctx)}. " +
+                        "Сказать иначе: «тихие часы с 23 до 7»."
+                else "Тихие часы выключены."
+            )
+        }
+
+        if (!morning && !evening) return null
+
+        val what = if (morning) "утренний" else "вечерний"
+        val time = Regex("(?:в|на)\\s+(\\d{1,2}(?::\\d{2})?)(?:\\s|$)").find(s)
+        if (time != null) {
+            val minute = BriefingParse.minuteOfDay(time.groupValues[1])
+            if (minute != null) {
+                if (morning) {
+                    Prefs.setBriefingMorning(ctx, true)
+                    Prefs.setBriefingMorningTime(ctx, BriefingParse.clockText(minute))
+                } else {
+                    Prefs.setBriefingEvening(ctx, true)
+                    Prefs.setBriefingEveningTime(ctx, BriefingParse.clockText(minute))
+                }
+                Briefing.scheduleAll(ctx)
+                return Outcome(
+                    "Хорошо, сэр: $what доклад в ${BriefingParse.clockText(minute)}."
+                )
+            }
+        }
+        if (Regex("выключи|отключи").containsMatchIn(s)) {
+            if (morning) Prefs.setBriefingMorning(ctx, false) else Prefs.setBriefingEvening(ctx, false)
+            Briefing.scheduleAll(ctx)
+            return Outcome("Выключил $what доклад, сэр.")
+        }
+        if (Regex("включи").containsMatchIn(s)) {
+            if (morning) Prefs.setBriefingMorning(ctx, true) else Prefs.setBriefingEvening(ctx, true)
+            Briefing.scheduleAll(ctx)
+            return Outcome(
+                "Включил $what доклад: " +
+                    (if (morning) Prefs.briefingMorningTime(ctx) else Prefs.briefingEveningTime(ctx)) + "."
+            )
+        }
+        if (Regex("во сколько|когда|время").containsMatchIn(s)) {
+            return Outcome(
+                if (morning) "Утренний доклад в ${Prefs.briefingMorningTime(ctx)}."
+                else "Вечерний доклад в ${Prefs.briefingEveningTime(ctx)}."
+            )
+        }
+        return null
+    }
+
+    // ------------------------------------------------- журнал и завершение звонка
+
+    /** Журнал звонков, пропущенные, SIM и «заверши звонок». */
+    private fun callExtras(ctx: Context, s: String): Outcome? {
+        if (Regex("заверши звонок|закончи звонок|сбрось звонок|положи трубку|отмени звонок|повесь трубку")
+                .containsMatchIn(s)
+        ) {
+            return SmartCall.endCall(ctx)
+        }
+        if (Regex("сколько сим|какие сим|какой сим|сим-карт|какую сим|две сим").containsMatchIn(s) &&
+            !Regex("позвони|набери").containsMatchIn(s)
+        ) {
+            return Outcome(SmartCall.simInfo(ctx))
+        }
+        if (Regex("кто (?:мне )?звонил|кто набирал|какие (?:были )?пропущенн|" +
+                "пропущенные звонки|сколько пропущенн|журнал звонков|последние звонки|" +
+                "какие звонки|звонки за сегодня").containsMatchIn(s)
+        ) {
+            return SmartCall.logAnswer(ctx, s)
+        }
+        return null
+    }
+
+    // ------------------------------------------------------- связь: звонок / смс
+
+    /**
+     * Звонки: номер или контакт. Вся работа с контактами, SIM и неоднозначными
+     * именами живёт в [SmartCall] — здесь только разбор фразы.
+     */
+    private fun call(ctx: Context, s: String): Outcome? {
+        val sim = CallMatch.simChoice(s)
+        Regex("позвони (?:по )?(?:номеру\\s+)?([+\\d][\\d\\s()-]{5,})").find(s)?.let { m ->
+            return SmartCall.dialNumber(ctx, m.groupValues[1].trim(), sim)
+        }
+        Regex("^(?:позвони|набери|вызови|позвонить)(?:\\s+(?:на|по|в))?\\s+(.+)$")
+            .find(s)?.let { m ->
+                return SmartCall.dialByName(ctx, m.groupValues[1].trim(), sim)
+            }
+        return null
     }
 
     private fun sms(ctx: Context, s: String): Outcome? {

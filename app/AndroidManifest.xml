@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="19"
-    android:versionName="2.9.4">
+    android:versionCode="23"
+    android:versionName="3.1.1">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -35,6 +35,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- «кто звонил последним», «перезвони» -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- завершение звонка командой «заверши звонок» (Android 9+) -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+
+    <!-- ежедневный доклад: системный календарь (создание/перенос/удаление событий) -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!-- снимок экрана по команде (MediaProjection) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- обновления: скачать APK и передать его системному установщику -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- «какой у меня номер» (номер SIM-карты) -->
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <!-- «яркость 40 процентов»: выдаётся пользователем в системном окне -->
@@ -79,6 +91,7 @@
         android:name=".App"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:theme="@style/Theme.Jarvis">
@@ -98,6 +111,27 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings" />
+
+        <!-- Новые разделы: планы, звонки, сеть Джарвисов, анализ экрана -->
+        <activity
+            android:name=".BriefingActivity"
+            android:exported="false"
+            android:label="Daily Briefing" />
+
+        <activity
+            android:name=".CallsActivity"
+            android:exported="false"
+            android:label="Calls" />
+
+        <activity
+            android:name=".NetworkActivity"
+            android:exported="false"
+            android:label="JARVIS Network" />
+
+        <activity
+            android:name=".ScreenAnalysisActivity"
+            android:exported="false"
+            android:label="JARVIS Screen Analysis" />
 
         <!-- Фоновое ожидание слова «Джарвис».
              stopWithTask=false — служба живёт, даже когда приложение смахнули. -->
@@ -132,6 +166,24 @@
             android:name=".ReminderReceiver"
             android:exported="false" />
 
+        <!-- Будильник утреннего/вечернего доклада и напоминаний о событиях -->
+        <receiver
+            android:name=".BriefingReceiver"
+            android:exported="false" />
+
+        <!-- Узел сети Джарвисов: только локальная сеть, соединение шифруется -->
+        <service
+            android:name=".NetService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- Снимок экрана: служба живёт, пока действует разрешение MediaProjection -->
+        <service
+            android:name=".ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- Автоответчик: читает входящие уведомления мессенджеров и отвечает.
              Разрешение «доступ к уведомлениям» пользователь выдаёт в системных
              настройках (кнопка в Настройках Джарвиса → «Автоответчик»). -->
@@ -160,5 +212,12 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_auto" />
         </service>
-    </application>
+
+        <!-- скачанный APK отдаём установщику через content:// (file:// запрещён с Android 7) -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="kz.jarvis.app.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+</application>
 </manifest>

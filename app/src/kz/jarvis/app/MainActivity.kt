@@ -28,6 +28,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_RESTART_WAKE = "restart_wake"
+        private const val REQ_SCREEN = 71
     }
 
     private lateinit var llMessages: LinearLayout
@@ -87,6 +88,20 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
+        // новые разделы: планы, звонки, сеть, экран
+        findViewById<TextView>(R.id.btnNavBriefing).setOnClickListener {
+            startActivity(Intent(this, BriefingActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnNavCalls).setOnClickListener {
+            startActivity(Intent(this, CallsActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnNavNetwork).setOnClickListener {
+            startActivity(Intent(this, NetworkActivity::class.java))
+        }
+        findViewById<TextView>(R.id.btnNavScreen).setOnClickListener {
+            startScreenAnalysis(VisionPrompt.Mode.SHORT, "")
+        }
+
         orb.setOnClickListener {
             if (listening) stopListening()
             else {
@@ -133,6 +148,84 @@ class MainActivity : Activity() {
             intent.removeExtra(WakeWordService.EXTRA_AUTO_LISTEN)
             ui.postDelayed({ startListening() }, 350)
         }
+        val modeName = intent.getStringExtra(ScreenIntel.EXTRA_MODE)
+        if (!modeName.isNullOrBlank()) {
+            intent.removeExtra(ScreenIntel.EXTRA_MODE)
+            val question = intent.getStringExtra(ScreenIntel.EXTRA_QUESTION).orEmpty()
+            intent.removeExtra(ScreenIntel.EXTRA_QUESTION)
+            val mode = try {
+                VisionPrompt.Mode.valueOf(modeName)
+            } catch (e: Exception) {
+                VisionPrompt.Mode.SHORT
+            }
+            ui.postDelayed({ startScreenAnalysis(mode, question) }, 300)
+        }
+    }
+
+    // ------------------------------------------------ анализ экрана
+
+    /**
+     * Разрешение на снимок спрашивает сама система (MediaProjection).
+     * После согласия служба делает один кадр, ответ показывается в панели
+     * «JARVIS SCREEN ANALYSIS» и озвучивается.
+     */
+    private fun startScreenAnalysis(mode: VisionPrompt.Mode, question: String) {
+        if (!Prefs.screenSendImage(this)) {
+            addMessage("Отправка снимков экрана в ИИ выключена. Включите её в настройках.", false)
+            return
+        }
+        if (!Llm.ready(this)) {
+            addMessage(Llm.missingKeyText(this), false)
+            return
+        }
+        if (ScreenIntel.isActive()) {
+            analyzeScreen(mode, question)
+            return
+        }
+        ScreenIntel.requestConsent(this, mode, question, REQ_SCREEN)
+    }
+
+    private fun analyzeScreen(mode: VisionPrompt.Mode, question: String) {
+        busy = true
+        setStatus("Смотрю экран…")
+        orb.state = OrbView.State.THINKING
+        ScreenIntel.analyzeCurrent(this, mode, question) { answer ->
+            ui.post {
+                busy = false
+                deliver(answer)
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_SCREEN) return
+        if (resultCode != RESULT_OK || data == null) {
+            addMessage("Без разрешения на снимок экрана я не смогу его прочитать.", false)
+            return
+        }
+        ScreenCaptureService.start(this, resultCode, data)
+        val mode = try {
+            VisionPrompt.Mode.valueOf(Prefs.screenLastMode(this))
+        } catch (e: Exception) {
+            VisionPrompt.Mode.SHORT
+        }
+        val question = ScreenIntel.pendingQuestion
+        // службе нужно мгновение, чтобы получить первый кадр
+        ui.postDelayed({ analyzeScreen(mode, question) }, 700)
+    }
+
+    /** Доклад о реальном окончании звонка (длительность — из журнала). */
+    private fun checkFinishedCall(attempt: Int = 0) {
+        if (isFinishing || isDestroyed) return
+        val report = SmartCall.afterCallReport(this) ?: return
+        addMessage(report, false)
+        Conversation.add(report, false)
+        if (Prefs.ttsOn(this)) tts.speak(report, null) { maybeAutoListen() }
+        // журнал может обновиться чуть позже — ещё пара попыток
+        if (report.contains("пока не появилась") && attempt < 2) {
+            ui.postDelayed({ checkFinishedCall(attempt + 1) }, 5000)
+        }
     }
 
     override fun onResume() {
@@ -144,6 +237,15 @@ class MainActivity : Activity() {
         // передаём службе состояние UI обычным action.
         ensureWakeService()
         WakeWordService.notifyUi(this, true)
+        // вернулись из системного окна звонка — доложим реальную длительность
+        ui.postDelayed({ checkFinishedCall() }, 800)
+        ui.postDelayed({ checkFinishedCall(1) }, 6000)
+        // раз в сутки тихо смотрим, не вышла ли новая версия (можно отключить)
+        ui.postDelayed({ Updater.maybeAutoCheck(this) }, 2500)
+        // если сеть Джарвисов уже настроена — поднимаем связь после перезапуска
+        ui.postDelayed({
+            Thread { NetHub.resume(applicationContext) }.apply { isDaemon = true }.start()
+        }, 1500)
     }
 
     override fun onPause() {

@@ -17,6 +17,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.Switch
@@ -304,6 +305,7 @@ class SettingsActivity : Activity() {
                 Toast.makeText(this, "На этой версии Android разрешение не требуется", Toast.LENGTH_SHORT).show()
             }
         }
+        addNewSections()
     }
 
     override fun onStart() {
@@ -1022,5 +1024,340 @@ class SettingsActivity : Activity() {
         refreshBgStatus()
         refreshAutoDesc()
         refreshOpenWifiStatus()
+    }
+
+    // -------------------------------------------- новые разделы и настройки
+
+    /**
+     * Настройки новых возможностей: доклад, звонки, анализ экрана, сеть.
+     * Собираются кодом, чтобы не дублировать одинаковые блоки в layout.
+     */
+    private fun addNewSections() {
+        val root = findViewById<LinearLayout>(R.id.settingsRoot) ?: return
+
+        // --- переходы в новые экраны
+        val nav = Ui.card(this)
+        nav.addView(Ui.title(this, "Новые разделы"))
+        nav.addView(Ui.dim(this, "Планы, звонки, сеть Джарвисов и анализ экрана — " +
+            "всё доступно и голосом, и с этих экранов."))
+        val navRow = Ui.buttonRow(this)
+        val bBrief = Ui.button(this, "Планы")
+        val bCalls = Ui.button(this, "Звонки")
+        val bNet = Ui.button(this, "Сеть")
+        val bScreen = Ui.button(this, "Экран")
+        bBrief.setOnClickListener { startActivity(Intent(this, BriefingActivity::class.java)) }
+        bCalls.setOnClickListener { startActivity(Intent(this, CallsActivity::class.java)) }
+        bNet.setOnClickListener { startActivity(Intent(this, NetworkActivity::class.java)) }
+        bScreen.setOnClickListener { startActivity(Intent(this, ScreenAnalysisActivity::class.java)) }
+        navRow.addView(bBrief)
+        navRow.addView(bCalls)
+        navRow.addView(bNet)
+        navRow.addView(bScreen)
+        nav.addView(navRow)
+        root.addView(nav)
+
+        // --- ежедневный доклад
+        val brief = Ui.card(this)
+        brief.addView(Ui.title(this, "Ежедневный доклад"))
+        brief.addView(Ui.dim(this, "Утренний доклад — планы на день, вечерний — на завтра. " +
+            "Тихие часы выключают голос, доклад остаётся в уведомлении."))
+
+        val times = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val etMorning = timeField(Prefs.briefingMorningTime(this))
+        val etEvening = timeField(Prefs.briefingEveningTime(this))
+        times.addView(labelled("Утро", etMorning))
+        times.addView(labelled("Вечер", etEvening))
+        brief.addView(times)
+
+        brief.addView(toggleRow("Утренний доклад", Prefs.briefingMorning(this)) { on ->
+            Prefs.setBriefingMorning(this, on)
+            Briefing.scheduleAll(this)
+        })
+        brief.addView(toggleRow("Вечерний доклад", Prefs.briefingEvening(this)) { on ->
+            Prefs.setBriefingEvening(this, on)
+            Briefing.scheduleAll(this)
+        })
+        brief.addView(toggleRow("Озвучивать доклад", Prefs.briefingVoice(this)) { on ->
+            Prefs.setBriefingVoice(this, on)
+        })
+        brief.addView(toggleRow("Погода в докладе", Prefs.briefingWeather(this)) { on ->
+            Prefs.setBriefingWeather(this, on)
+        })
+        brief.addView(toggleRow("Календарь в докладе", Prefs.briefingCalendar(this)) { on ->
+            Prefs.setBriefingCalendar(this, on)
+        })
+        brief.addView(toggleRow("Напоминания в докладе", Prefs.briefingReminders(this)) { on ->
+            Prefs.setBriefingReminders(this, on)
+        })
+        brief.addView(toggleRow("Заметки в докладе", Prefs.briefingNotes(this)) { on ->
+            Prefs.setBriefingNotes(this, on)
+        })
+        brief.addView(toggleRow("Активные уведомления в докладе", Prefs.briefingNotifications(this)) { on ->
+            Prefs.setBriefingNotifications(this, on)
+        })
+
+        val quiet = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val etQuietFrom = timeField(Prefs.quietFrom(this))
+        val etQuietTo = timeField(Prefs.quietTo(this))
+        quiet.addView(labelled("Тихие часы с", etQuietFrom))
+        quiet.addView(labelled("до", etQuietTo))
+        brief.addView(quiet)
+        brief.addView(toggleRow("Тихие часы включены", Prefs.quietOn(this)) { on ->
+            Prefs.setQuietOn(this, on)
+        })
+
+        val saveBrief = Ui.button(this, "Сохранить время и переставить будильники", filled = true)
+        saveBrief.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        saveBrief.setOnClickListener {
+            val m = etMorning.text.toString().trim()
+            val e = etEvening.text.toString().trim()
+            val qf = etQuietFrom.text.toString().trim()
+            val qt = etQuietTo.text.toString().trim()
+            if (BriefingParse.minuteOfDay(m) == null || BriefingParse.minuteOfDay(e) == null) {
+                Toast.makeText(this, "Время пишите как 07:30", Toast.LENGTH_LONG).show()
+            } else {
+                Prefs.setBriefingMorningTime(this, m)
+                Prefs.setBriefingEveningTime(this, e)
+                if (BriefingParse.minuteOfDay(qf) != null && BriefingParse.minuteOfDay(qt) != null) {
+                    Prefs.setQuietFrom(this, qf)
+                    Prefs.setQuietTo(this, qt)
+                }
+                Briefing.scheduleAll(this)
+                Toast.makeText(this, "Будильники доклада обновлены", Toast.LENGTH_SHORT).show()
+            }
+        }
+        brief.addView(saveBrief)
+        brief.addView(Ui.dim(this, "Календарь: события читаются и создаются через " +
+            "системный CalendarContract. Разрешения — «Календарь»."))
+        val calBtn = Ui.button(this, "Разрешения календаря")
+        calBtn.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        calBtn.setOnClickListener {
+            requestPermissions(
+                arrayOf(
+                    android.Manifest.permission.READ_CALENDAR,
+                    android.Manifest.permission.WRITE_CALENDAR
+                ),
+                53
+            )
+        }
+        brief.addView(calBtn)
+        root.addView(brief)
+
+        // --- звонки
+        val calls = Ui.card(this)
+        calls.addView(Ui.title(this, "Умные звонки"))
+        calls.addView(toggleRow("Докладывать о завершённом звонке", Prefs.callReport(this)) { on ->
+            Prefs.setCallReport(this, on)
+        })
+        calls.addView(toggleRow("Назвать контакт и номер перед звонком", Prefs.callShowTarget(this)) { on ->
+            Prefs.setCallShowTarget(this, on)
+        })
+        calls.addView(Ui.dim(this, SmartCall.simInfo(this)))
+        val endPerm = Ui.button(this, "Разрешение «Управление звонками»")
+        endPerm.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        endPerm.setOnClickListener {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.ANSWER_PHONE_CALLS), 45
+                )
+            } else {
+                Toast.makeText(this, "На этом Android завершение звонка недоступно", Toast.LENGTH_LONG).show()
+            }
+        }
+        calls.addView(endPerm)
+        root.addView(calls)
+
+        // --- анализ экрана
+        val screen = Ui.card(this)
+        screen.addView(Ui.title(this, "Анализ экрана"))
+        screen.addView(toggleRow("Отправлять снимок экрана в ИИ", Prefs.screenSendImage(this)) { on ->
+            Prefs.setScreenSendImage(this, on)
+        })
+        screen.addView(Ui.dim(this, Vision.providerHint(this)))
+        screen.addView(Ui.dim(this, "Снимок делается только по команде и только после системного " +
+            "разрешения MediaProjection. Защищённые окна система не отдаёт."))
+        root.addView(screen)
+
+        // --- сеть
+        val net = Ui.card(this)
+        net.addView(Ui.title(this, "Сеть Джарвисов"))
+        val etName = EditText(this).apply {
+            setText(Prefs.netDeviceName(this@SettingsActivity))
+            setTextColor(getColor(R.color.text_main))
+            textSize = 14f
+        }
+        val etPort = EditText(this).apply {
+            setText(Prefs.netPort(this@SettingsActivity).toString())
+            setTextColor(getColor(R.color.text_main))
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        net.addView(labelled("Имя устройства", etName))
+        net.addView(labelled("Порт узла", etPort))
+        net.addView(toggleRow("Делиться состоянием (заряд, сеть)", Prefs.netShareStatus(this)) { on ->
+            Prefs.setNetShareStatus(this, on)
+        })
+        net.addView(toggleRow("Разрешать просьбы: сигнал, фонарик", Prefs.netAllowActions(this)) { on ->
+            Prefs.setNetAllowActions(this, on)
+        })
+        val saveNet = Ui.button(this, "Сохранить настройки сети", filled = true)
+        saveNet.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        saveNet.setOnClickListener {
+            val port = etPort.text.toString().trim().toIntOrNull()
+            if (port != null && port in 1024..65535) {
+                Prefs.setNetPort(this, port)
+                Prefs.setNetDeviceName(this, etName.text.toString())
+                Toast.makeText(this, "Сохранено. Перезапустите узел, если он работает", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this, "Порт от 1024 до 65535", Toast.LENGTH_LONG).show()
+            }
+        }
+        net.addView(saveNet)
+        net.addView(Ui.dim(this, "Работает только в локальной сети. Все сообщения шифруются " +
+            "AES-256-GCM, подключение — по одноразовому коду и подтверждению на двух устройствах."))
+        root.addView(net)
+
+        addUpdateSection(root)
+    }
+
+    // ---------------------------------------------------------- обновления
+
+    /** Проверка обновлений: авто-проверка, кнопка «Проверить сейчас» и ручной APK. */
+    private fun addUpdateSection(root: LinearLayout) {
+        val upd = Ui.card(this)
+        upd.addView(Ui.title(this, "Обновления"))
+        upd.addView(Ui.dim(this, "Установлено: ${Updater.localVersion(this)}. " +
+            "Обновления берутся из релизов GitHub (${Updater.REPO}); " +
+            "скачанный APK передаётся системному установщику — подпись проверяет Android."))
+        upd.addView(toggleRow("Проверять обновления при запуске", Prefs.updateAuto(this)) { on ->
+            Prefs.setUpdateAuto(this, on)
+        })
+        // свой источник: пригодится, если репозиторий переехал или APK лежит на своём сервере
+        val etUrl = EditText(this).apply {
+            setText(Prefs.updateUrl(this@SettingsActivity))
+            hint = "https://…/version.json (необязательно)"
+            setTextColor(getColor(R.color.text_main))
+            textSize = 13f
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val saveUrl = Ui.button(this, "Сохранить источник обновлений")
+        saveUrl.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        saveUrl.setOnClickListener {
+            Prefs.setUpdateUrl(this, etUrl.text.toString())
+            Toast.makeText(this, "Источник сохранён", Toast.LENGTH_SHORT).show()
+        }
+        upd.addView(labelled("Свой источник (URL JSON)", etUrl))
+        upd.addView(saveUrl)
+
+        val status = Ui.dim(this, "")
+        val check = Ui.button(this, "Проверить сейчас", filled = true)
+        check.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        check.setOnClickListener {
+            check.isEnabled = false
+            status.text = "Проверяю…"
+            Thread {
+                val result = Updater.check(applicationContext)
+                runOnUiThread {
+                    check.isEnabled = true
+                    when (result) {
+                        is Updater.Result.Found -> {
+                            status.text = "Доступна версия ${result.release.version}"
+                            Updater.showDialog(this, result.release)
+                        }
+                        Updater.Result.UpToDate ->
+                            status.text = "У вас свежая версия ${Updater.localVersion(this)}"
+                        is Updater.Result.Failed -> status.text = result.message
+                    }
+                }
+            }.start()
+        }
+        upd.addView(check)
+        upd.addView(status)
+
+        val page = Ui.button(this, "Страница выпусков")
+        page.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        page.setOnClickListener {
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/${Updater.REPO}/releases"))
+                )
+            } catch (e: Exception) {
+                Toast.makeText(this, "Нет браузера", Toast.LENGTH_LONG).show()
+            }
+        }
+        upd.addView(page)
+        root.addView(upd)
+    }
+
+    private fun timeField(value: String): EditText = EditText(this).apply {
+        setText(value)
+        setTextColor(getColor(R.color.text_main))
+        textSize = 15f
+        inputType = android.text.InputType.TYPE_CLASS_DATETIME
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    private fun labelled(title: String, field: EditText): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            addView(TextView(this@SettingsActivity).apply {
+                text = title
+                setTextColor(getColor(R.color.text_dim))
+                textSize = 12f
+            })
+            addView(field)
+        }
+
+    private fun toggleRow(title: String, value: Boolean, onChange: (Boolean) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(0, Ui.dp(this@SettingsActivity, 6), 0, 0)
+        }
+        row.addView(TextView(this).apply {
+            text = title
+            setTextColor(getColor(R.color.text_main))
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+        })
+        row.addView(Switch(this).apply {
+            isChecked = value
+            setOnCheckedChangeListener { _, checked -> onChange(checked) }
+        })
+        return row
     }
 }
