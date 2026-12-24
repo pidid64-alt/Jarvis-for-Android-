@@ -132,26 +132,68 @@ object NetHub {
 
     fun isRunning(): Boolean = server != null
 
+    /** Есть ли прямо сейчас открытый канал с устройством. */
+    fun isOnline(deviceId: String): Boolean = conns.containsKey(deviceId)
+
     // ------------------------------------------------------------ приглашение
 
-    /** Локальный IPv4-адрес (для приглашения). */
-    fun localAddress(): String? = try {
-        var result: String? = null
-        val interfaces = NetworkInterface.getNetworkInterfaces()
-        for (nif in Collections.list(interfaces)) {
+    /**
+     * IPv4-адреса с именами интерфейсов, Wi-Fi и точка доступа — первыми.
+     *
+     * Раньше брался «первый попавшийся» адрес, и при включённом мобильном
+     * интернете или VPN в приглашение мог попасть адрес оператора — второй
+     * телефон в той же Wi-Fi сети до него, конечно, не дозванивался.
+     */
+    fun localAddresses(): List<Pair<String, String>> = try {
+        val out = ArrayList<Pair<String, String>>()
+        for (nif in Collections.list(NetworkInterface.getNetworkInterfaces())) {
             if (!nif.isUp || nif.isLoopback) continue
+            val name = nif.name.lowercase()
+            if (name.startsWith("rmnet") || name.startsWith("ccmni") ||
+                name.startsWith("tun") || name.startsWith("ppp") ||
+                name.startsWith("dummy") || name.startsWith("p2p")
+            ) continue
             for (addr in Collections.list(nif.inetAddresses)) {
                 if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                    val ip = addr.hostAddress ?: continue
-                    if (ip.startsWith("192.168.") || ip.startsWith("10.") ||
-                        ip.startsWith("172.") || result == null
-                    ) result = ip
+                    addr.hostAddress?.let { out += name to it }
                 }
             }
         }
-        result
+        out.sortedBy {
+            when {
+                it.first.startsWith("wlan") -> 0
+                it.first.startsWith("ap") || it.first.startsWith("swlan") -> 1
+                it.first.startsWith("eth") -> 2
+                else -> 3
+            }
+        }
     } catch (e: Exception) {
-        null
+        emptyList()
+    }
+
+    /** Локальный IPv4-адрес для приглашения: сначала Wi-Fi. */
+    fun localAddress(): String? = localAddresses().firstOrNull()?.second
+
+    /**
+     * Что этот телефон реально видит в сети — чтобы вопрос «мы же в одной сети»
+     * решался по факту, а не догадками.
+     */
+    fun connectionHint(c: Context): String {
+        val net = network(c)
+        val addrs = localAddresses()
+        val wifi = addrs.firstOrNull {
+            it.first.startsWith("wlan") || it.first.startsWith("swlan") || it.first.startsWith("ap")
+        }
+        return when {
+            wifi != null -> "Wi-Fi: ${wifi.first} ${wifi.second} · порт ${Prefs.netPort(c)}"
+            net == "Wi-Fi" && addrs.isNotEmpty() ->
+                "Wi-Fi без явного адреса · ${addrs.first().second}"
+            net == "Wi-Fi" -> "Wi-Fi есть, но адрес не получен — переподключитесь к сети"
+            addrs.isNotEmpty() ->
+                "Сейчас не Wi-Fi ($net), адрес ${addrs.first().second}. " +
+                    "Второй телефон в другой сети вас не увидит."
+            else -> "Сейчас не Wi-Fi ($net): сети Джарвисов нужна одна локальная сеть"
+        }
     }
 
     /** Текст приглашения — его же кладём в QR-код. */
@@ -209,6 +251,13 @@ object NetHub {
         appCtx = ctx
         val me = NetStore.deviceId(ctx)
         if (inv.deviceId == me) return "Это приглашение с этого же телефона, сэр."
+        // Устройство уже в сети: новый код не нужен, просто поднимаем сессию.
+        val known = NetStore.peer(ctx, inv.deviceId)
+        if (known != null) {
+            if (conns.containsKey(known.deviceId) || connectSession(ctx, known)) {
+                return "«${known.name}» уже в вашей сети — связь есть, повторный код не нужен."
+            }
+        }
         val priv = NetStore.privateKey(ctx) ?: return "Не смог прочитать ключ устройства, сэр."
         val peerPub = NetCrypto.publicFromText(inv.publicKey)
             ?: return "В приглашении испорчен публичный ключ, сэр."
@@ -238,6 +287,12 @@ object NetHub {
                 ?: return "Узел закрыл соединение, ничего не ответив. Проверьте, что сеть " +
                     "на обоих телефонах включена и приглашение свежее."
             NetProtocol.Handshake.errorReason(waitLine)?.let { reason ->
+                val r = reason.lowercase()
+                if (known != null && r.contains("код")) {
+                    return "«${known.name}» уже в вашей сети, сэр, — код не нужен. " +
+                        "Сейчас он недоступен: включите сеть Джарвисов и откройте приложение " +
+                        "на втором телефоне. Я буду пробовать переподключиться сам."
+                }
                 return "Подключиться не вышло: " + NetProtocol.Handshake.explain(reason)
             }
             if (!NetProtocol.Handshake.isWait(waitLine)) {
@@ -564,6 +619,71 @@ object NetHub {
     }
 
     /**
+     * После запуска приложения: вернуть сеть в рабочее состояние.
+     *
+     * Раньше переподключение гостя жило только внутри успешного сопряжения,
+     * поэтому после перезапуска приложения связь не поднималась вовсе и
+     * устройство навсегда оставалось «не в сети».
+     */
+    fun resume(c: Context) {
+        val ctx = c.applicationContext
+        appCtx = ctx
+        if (Prefs.netEnabled(ctx)) {
+            if (server == null) start(ctx)
+            return
+        }
+        if (NetStore.peers(ctx).isEmpty()) return
+        ensureOutgoingReconnect(ctx)
+        Thread {
+            for (p in NetStore.peers(ctx)) {
+                if (conns.containsKey(p.deviceId)) continue
+                try {
+                    connectSession(ctx, p)
+                } catch (e: Exception) {
+                    // не дозвонились — попробуем по таймеру
+                }
+            }
+            broadcast(ctx)
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * «Переподключиться»: одна попытка дозвониться до всех своих устройств
+     * прямо сейчас, с человеческим отчётом. Только из фонового потока.
+     */
+    fun reconnectNow(c: Context): String {
+        val ctx = c.applicationContext
+        appCtx = ctx
+        val peers = NetStore.peers(ctx)
+        if (peers.isEmpty()) {
+            return "В сети пока нет других устройств, сэр. Сначала подключите второй телефон."
+        }
+        ensureOutgoingReconnect(ctx)
+        val silent = mutableListOf<String>()
+        var alive = 0
+        for (p in peers) {
+            if (conns.containsKey(p.deviceId)) {
+                alive++
+                continue
+            }
+            val ok = try {
+                connectSession(ctx, p)
+            } catch (e: Exception) {
+                false
+            }
+            if (ok) alive++ else silent += p.name
+        }
+        broadcast(ctx)
+        return when {
+            silent.isEmpty() -> "Связь есть со всеми устройствами, сэр."
+            alive == 0 -> "Не дозвонился ни до кого, сэр: ${silent.joinToString(", ")}. " +
+                "Проверьте, что оба телефона в одной Wi-Fi сети, у второго включена " +
+                "«Сеть Джарвисов» и приложение открыто хотя бы раз после перезагрузки."
+            else -> "На связи: $alive. Не отвечают: ${silent.joinToString(", ")}."
+        }
+    }
+
+    /**
      * Гость, у которого свой узел выключен, всё равно должен восстанавливать
      * связь: после сопряжения включаем фоновое переподключение без порта.
      */
@@ -575,6 +695,9 @@ object NetHub {
             isDaemon = true
             start()
         }
+        // Передняя служба держит процесс живым: иначе после ухода из приложения
+        // система убивает сокет, и второе устройство видит «не в сети» навсегда.
+        NetService.start(ctx)
     }
 
     private fun reconnectLoop() {

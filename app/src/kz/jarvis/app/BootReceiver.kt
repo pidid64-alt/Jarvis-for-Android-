@@ -33,7 +33,7 @@ class BootReceiver : BroadcastReceiver() {
         // Сеть Джарвисов: connectedDevice-службу Android разрешает поднять из
         // фона, в отличие от микрофона. Узел нужен, чтобы сообщения доходили.
         try {
-            if (Prefs.netEnabled(context)) NetHub.start(context)
+            if (Prefs.netEnabled(context)) NetHub.start(context) else NetHub.resume(context)
         } catch (e: Exception) { }
 
         // Wi‑Fi-службе не нужен микрофон, поэтому Android разрешает вернуть её

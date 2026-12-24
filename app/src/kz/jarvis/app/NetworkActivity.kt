@@ -53,6 +53,8 @@ class NetworkActivity : Activity() {
         try {
             registerReceiver(r, IntentFilter(NetHub.ACTION_STATE))
         } catch (e: Exception) { }
+        // вернулись в экран — поднимем связь, если её потеряли
+        Thread { NetHub.resume(applicationContext) }.apply { isDaemon = true }.start()
     }
 
     override fun onPause() {
@@ -77,6 +79,8 @@ class NetworkActivity : Activity() {
         self.addView(Ui.dim(this, "ID: ${NetStore.shortId(this)} · " +
             "порт ${Prefs.netPort(this)} · " +
             (if (NetHub.isRunning()) "узел в сети" else "узел не запущен")))
+        // честная картина сети: какой интерфейс и адрес видит сам телефон
+        self.addView(Ui.dim(this, NetHub.connectionHint(this)))
         val selfRow = Ui.buttonRow(this)
         val rename = Ui.button(this, "Переименовать")
         rename.setOnClickListener { askText("Имя этого телефона", Prefs.netDeviceName(this)) {
@@ -125,6 +129,7 @@ class NetworkActivity : Activity() {
         }))
         node.addView(Ui.dim(this, "Соединение только внутри локальной сети. " +
             "Все сообщения шифруются, из интернета устройство недоступно."))
+        node.addView(Ui.dim(this, NetHub.connectionHint(this)))
 
         if (text != null) {
             val qr = QrView(this)
@@ -270,7 +275,7 @@ class NetworkActivity : Activity() {
                 "вставьте его приглашение."))
         }
         for (p in peers) {
-            val online = p.online
+            val online = p.online || NetHub.isOnline(p.deviceId)
             val battery = if (p.battery in 0..100) " · заряд ${p.battery}%" +
                 (if (p.charging) " ⚡" else "") else ""
             val row = Ui.row(
@@ -280,6 +285,28 @@ class NetworkActivity : Activity() {
                     CalendarStore.relativeDay(p.lastSeen) + " " + CalendarStore.timeText(p.lastSeen)
             ) { menuPeer(p) }
             card.addView(row)
+        }
+        if (peers.isNotEmpty()) {
+            val again = Ui.button(this, "Переподключиться")
+            again.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            again.setOnClickListener {
+                again.isEnabled = false
+                again.text = "Пробую…"
+                Thread {
+                    val text = NetHub.reconnectNow(applicationContext)
+                    runOnUiThread {
+                        again.isEnabled = true
+                        again.text = "Переподключиться"
+                        pairResult = text
+                        build()
+                    }
+                }.start()
+            }
+            card.addView(again)
+            card.addView(Ui.dim(this, "Связь восстанавливается сама: раз в 15 секунд, " +
+                "пока приложение открыто хотя бы на одном из телефонов. Кнопка — попытка сразу."))
         }
         page.addView(card)
 

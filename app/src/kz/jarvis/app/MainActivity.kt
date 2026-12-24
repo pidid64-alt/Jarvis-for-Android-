@@ -242,6 +242,10 @@ class MainActivity : Activity() {
         ui.postDelayed({ checkFinishedCall(1) }, 6000)
         // раз в сутки тихо смотрим, не вышла ли новая версия (можно отключить)
         ui.postDelayed({ Updater.maybeAutoCheck(this) }, 2500)
+        // если сеть Джарвисов уже настроена — поднимаем связь после перезапуска
+        ui.postDelayed({
+            Thread { NetHub.resume(applicationContext) }.apply { isDaemon = true }.start()
+        }, 1500)
     }
 
     override fun onPause() {
