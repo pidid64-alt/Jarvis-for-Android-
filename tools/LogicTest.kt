@@ -1116,6 +1116,20 @@ fun main() {
     check("речь: уже свежая", true,
         Update.speech(rel, "3.1.0").contains("свежая версия 3.1.0"))
 
+    val listJson = """
+        [{"tag_name":"v2.9.5","name":"старый","assets":[]},
+         {"tag_name":"v3.1.2","name":"Джарвис 3.1.2",
+          "assets":[{"name":"Jarvis-v3.1.2.apk","size":42,
+                     "browser_download_url":"https://x/Jarvis-v3.1.2.apk"}]}]
+    """.trimIndent()
+    check("список релизов: первый с APK", "3.1.2", Update.parseAny(listJson)?.version)
+    check("список релизов: ссылка", "https://x/Jarvis-v3.1.2.apk",
+        Update.parseAny(listJson)?.apkUrl)
+    check("список без релизов", null, Update.parseAny("[]"))
+    check("список из одного объекта", "3.1.0", Update.parseAny(releaseJson)?.version)
+    check("список, где APK нет ни у кого", "2.9.5",
+        Update.parseAny("""[{"tag_name":"v2.9.5","assets":[]}]""")?.version)
+
     println("== Сеть Джарвисов: новые просьбы ==")
     check("заряд по фразе", NetProtocol.Task.BATTERY, NetProtocol.Task.fromSpeech("сколько заряда"))
     check("планы по фразе", NetProtocol.Task.BRIEF, NetProtocol.Task.fromSpeech("что по плану"))
