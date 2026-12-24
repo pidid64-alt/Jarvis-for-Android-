@@ -56,6 +56,8 @@ object Updater {
             null
         }
         var release = apiBody?.let { Update.parse(it) }
+        // релиз без APK бесполезен — тогда тоже смотрим version.json
+        if (release != null && release.apkUrl == null) release = null
         var raw = apiBody.takeIf { release != null }
 
         if (release == null) {
