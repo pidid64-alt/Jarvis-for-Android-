@@ -293,14 +293,23 @@ object NetStore {
     fun setServerRunning(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_SERVER, v).apply()
 
     /** Текущий одноразовый код подключения. */
-    fun pairCode(c: Context): String {
+    /** Сколько живёт код приглашения. */
+    const val CODE_TTL_MS = 10 * 60_000L
+
+    /**
+     * Действующий код приглашения или null, если его нет и он истёк.
+     * Ничего не создаёт — этим пользуется узел при проверке гостя.
+     */
+    fun pairCodeOrNull(c: Context): String? {
         val sp = sp(c)
         val code = sp.getString(K_PAIR_CODE, null)
         val at = sp.getLong(K_PAIR_CODE_AT, 0L)
-        // код живёт 10 минут; потом нужен новый
-        if (code.isNullOrBlank() || System.currentTimeMillis() - at > 10 * 60_000L) return newPairCode(c)
+        if (code.isNullOrBlank() || System.currentTimeMillis() - at > CODE_TTL_MS) return null
         return code
     }
+
+    /** Код для приглашения: выпускает новый, если прежний истёк или использован. */
+    fun pairCode(c: Context): String = pairCodeOrNull(c) ?: newPairCode(c)
 
     fun newPairCode(c: Context): String {
         val code = NetCrypto.pairingCode()

@@ -69,6 +69,7 @@ object NetHub {
     @Volatile private var appCtx: Context? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var reconnectThread: Thread? = null
+    @Volatile private var outgoingOnly = false
     @Volatile private var acceptThread: Thread? = null
     @Volatile var lastError: String? = null
         private set
@@ -99,9 +100,12 @@ object NetHub {
                 isDaemon = true
                 start()
             }
-            reconnectThread = Thread({ reconnectLoop() }, "jarvis-net-reconnect").apply {
-                isDaemon = true
-                start()
+            // поток переподключения мог уже работать в режиме «только гость»
+            if (reconnectThread == null) {
+                reconnectThread = Thread({ reconnectLoop() }, "jarvis-net-reconnect").apply {
+                    isDaemon = true
+                    start()
+                }
             }
         }
         NetService.start(ctx)
@@ -118,6 +122,8 @@ object NetHub {
         conns.clear()
         for (conn in waiting.values.toList()) conn.close()
         waiting.clear()
+        outgoingOnly = false
+        reconnectThread = null
         NetStore.setServerRunning(ctx, false)
         Prefs.setNetEnabled(ctx, false)
         NetService.stop(ctx)
@@ -228,25 +234,32 @@ object NetHub {
                     NetStore.publicKeyText(ctx), conn.nonce, pairKey, null)
             )
             conn.flushRaw()
-            val waitLine = conn.reader.readLine() ?: return "Узел закрыл соединение, сэр."
-            if (waitLine.startsWith("HELLO_ERR")) {
-                return "Узел отказал: ${waitLine.substringAfter('|', "без причины")}"
+            val waitLine = conn.reader.readLine()
+                ?: return "Узел закрыл соединение, ничего не ответив. Проверьте, что сеть " +
+                    "на обоих телефонах включена и приглашение свежее."
+            NetProtocol.Handshake.errorReason(waitLine)?.let { reason ->
+                return "Подключиться не вышло: " + NetProtocol.Handshake.explain(reason)
             }
-            if (!waitLine.startsWith("PAIR_WAIT")) {
-                return "Неожиданный ответ узла, сэр."
+            if (!NetProtocol.Handshake.isWait(waitLine)) {
+                return "Странный ответ узла: «${NetProtocol.Handshake.snippet(waitLine)}». " +
+                    "Похоже, на втором телефоне другая версия Джарвиса."
             }
             // ждём подтверждения пользователя на втором телефоне
-            val ok = conn.reader.readLine() ?: return "Соединение прервалось до подтверждения."
-            if (!ok.startsWith("HELLO_OK")) {
-                return "Подключение отклонено на втором телефоне."
+            val ok = conn.reader.readLine()
+                ?: return "Соединение прервалось до подтверждения. Откройте сеть Джарвисов " +
+                    "на втором телефоне и повторите подключение."
+            NetProtocol.Handshake.errorReason(ok)?.let { reason ->
+                return "Второй телефон отказал: " + NetProtocol.Handshake.explain(reason)
             }
-            val f = ok.split('|')
-            if (f.size < 7) return "Непонятный ответ узла, сэр."
-            val hostId = f[1]
-            val hostName = dec(f[2])
-            val hostPub = dec(f[3])
-            val hostNonce = NetCrypto.unb64(f[4]) ?: return "Сбой рукопожатия, сэр."
-            val hostProof = f[5]
+            val host = NetProtocol.Handshake.parseOk(ok)
+                ?: return "Странный ответ узла: «${NetProtocol.Handshake.snippet(ok)}». " +
+                    "Скорее всего, на втором телефоне другая версия Джарвиса — " +
+                    "обновите приложение на обоих телефонах."
+            val hostId = host.id
+            val hostName = host.name
+            val hostPub = host.publicKey
+            val hostNonce = NetCrypto.unb64(host.nonce) ?: return "Сбой рукопожатия, сэр."
+            val hostProof = host.proof
             if (hostId != inv.deviceId || hostPub != inv.publicKey) {
                 return "Ключ второго устройства не совпал с приглашением — подключение отменено."
             }
@@ -270,7 +283,11 @@ object NetHub {
             )
             conn.bind(hostId, hostName, sessionKey)
             register(conn)
+            // Без этого у гостя не было своего потока чтения: сообщения не приходили,
+            // сердечки не уходили, и узел через полторы минуты считал его офлайн.
+            conn.start()
             NetStore.invalidatePairCode(ctx)
+            ensureOutgoingReconnect(ctx)
             sendStatus(ctx)
             broadcast(ctx)
             "Готово, сэр: «$hostName» подключён к вашей сети Джарвисов."
@@ -499,8 +516,22 @@ object NetHub {
         }
     }
 
+    /**
+     * Гость, у которого свой узел выключен, всё равно должен восстанавливать
+     * связь: после сопряжения включаем фоновое переподключение без порта.
+     */
+    private fun ensureOutgoingReconnect(ctx: Context) {
+        if (reconnectThread != null || server != null) return
+        appCtx = ctx
+        outgoingOnly = true
+        reconnectThread = Thread({ reconnectLoop() }, "jarvis-net-reconnect").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun reconnectLoop() {
-        while (server != null) {
+        while (server != null || outgoingOnly) {
             try {
                 Thread.sleep(15_000L)
             } catch (e: InterruptedException) {
@@ -547,22 +578,21 @@ object NetHub {
             )
             conn.flushRaw()
             val line = conn.reader.readLine() ?: return false
-            if (!line.startsWith("HELLO_OK")) return false
-            val f = line.split('|')
-            if (f.size < 7) return false
-            val peerId = f[1]
+            val hello = NetProtocol.Handshake.parseOk(line) ?: return false
+            val peerId = hello.id
             if (peerId != peer.deviceId) return false
-            val peerPubText = dec(f[3])
-            if (peerPubText != peer.publicKey) return false
-            val noncePeer = NetCrypto.unb64(f[4]) ?: return false
-            val proof = f[5]
-            if (!NetCrypto.sameSecret(NetCrypto.proof(pairKey, noncePeer, peerId), proof)) return false
+            if (hello.publicKey != peer.publicKey) return false
+            val noncePeer = NetCrypto.unb64(hello.nonce) ?: return false
+            if (!NetCrypto.sameSecret(NetCrypto.proof(pairKey, noncePeer, peerId), hello.proof)) {
+                return false
+            }
             val session = NetCrypto.sessionKey(
                 pairKey, conn.nonce, noncePeer,
                 minOf(NetStore.deviceId(c), peerId), maxOf(NetStore.deviceId(c), peerId)
             )
-            conn.bind(peerId, dec(f[2]), session)
+            conn.bind(peerId, hello.name, session)
             register(conn)
+            conn.start()   // иначе переподключение было «мёртвым»: ни чтения, ни сердечек
             return true
         } catch (e: Exception) {
             return false
@@ -605,6 +635,8 @@ object NetHub {
         val ctx = appCtx ?: return
         val me = NetStore.deviceId(ctx)
         if (!replay.accept(msg.id, msg.ts)) return
+        // любое живое сообщение — доказательство, что устройство на связи
+        NetStore.updatePeer(ctx, msg.from) { it.copy(lastSeen = System.currentTimeMillis()) }
         val peerName = NetStore.peer(ctx, msg.from)?.name
             ?: msg.field(NetProtocol.Field.NAME).ifBlank { "Другой Джарвис" }
 
@@ -885,6 +917,11 @@ object NetHub {
             try {
                 if (incoming) handshakeIncoming() else handshakeOutgoing()
                 if (peerId == null) return
+                // После рукопожатия — рабочий таймаут: иначе readLine() висит вечно,
+                // сердечки не уходят, и «зависший» собеседник навсегда остаётся онлайн.
+                try {
+                    socket.soTimeout = (HEARTBEAT_MS * 2).toInt()
+                } catch (e: Exception) { }
                 readLoop()
             } catch (e: Exception) {
                 // связь оборвалась: отметим устройство как офлайн
@@ -897,12 +934,12 @@ object NetHub {
         private fun handshakeIncoming() {
             val ctx = appCtx ?: return
             val line = reader.readLine() ?: return
-            if (!line.startsWith("HELLO|")) {
+            if (NetProtocol.Handshake.head(line) != NetProtocol.Handshake.HELLO) {
                 sendError("ожидалось приветствие")
                 return
             }
             val f = line.split('|')
-            if (f.size < 7) {
+            if (f.size < NetProtocol.Handshake.HELLO_FIELDS) {
                 sendError("битое приветствие")
                 return
             }
@@ -920,7 +957,10 @@ object NetHub {
             val priv = NetStore.privateKey(ctx) ?: return sendError("нет ключа узла")
 
             if (mode == MODE_PAIR) {
-                val code = NetStore.pairCode(ctx)
+                // Только действующий код: иначе pairCode() молча выпустил бы новый,
+                // и гость получил бы «неверный код» вместо понятного «код истёк».
+                val code = NetStore.pairCodeOrNull(ctx)
+                    ?: return sendError("код приглашения истёк или уже использован")
                 val secret = NetCrypto.sharedSecret(priv, guestPub)
                 if (secret == null) return sendError("не удалось согласовать ключ")
                 val pairKey = NetCrypto.pairKey(
@@ -968,6 +1008,7 @@ object NetHub {
                         out.flush()
                         bind(guestId, guestName, session)
                         waiting.remove(guestId)
+                        NetStore.invalidatePairCode(ctx)
                         register(this)
                         sendStatus(ctx)
                         return

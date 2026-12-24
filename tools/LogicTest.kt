@@ -1011,6 +1011,41 @@ fun main() {
     check("речь о сообщении", "Телефон Алекса передаёт: привет",
         NetProtocol.incomingSpeech("Телефон Алекса", "привет"))
 
+    println("== Сеть Джарвисов: рукопожатие ==")
+    // Ровно та строка, которую узел пишет гостю: 6 полей, а не 7.
+    val okLine = "HELLO_OK|dev-host|Nexus%204|PUBKEY-TEXT|bm9uY2U=|proof-1"
+    val okHello = NetProtocol.Handshake.parseOk(okLine)
+    check("HELLO_OK разобран (6 полей)", "dev-host", okHello?.id)
+    check("имя декодировано", "Nexus 4", okHello?.name)
+    check("nonce на месте", "bm9uY2U=", okHello?.nonce)
+    check("proof на месте", "proof-1", okHello?.proof)
+    check("HELLO_OK распознан", true, NetProtocol.Handshake.isOk(okLine))
+    check("HELLO_OK без id — null", null, NetProtocol.Handshake.parseOk("HELLO_OK|||||"))
+    check("чужой заголовок — null", null, NetProtocol.Handshake.parseOk("PAIR_WAIT|a|b|c|d|e"))
+    check("PAIR_WAIT разобран", "dev-host",
+        NetProtocol.Handshake.parseWait("PAIR_WAIT|dev-host|N|K|n|p")?.id)
+    check("лишние поля не мешают", "dev-host",
+        NetProtocol.Handshake.parseOk("$okLine|extra")?.id)
+    check("HELLO — не HELLO_OK", null, NetProtocol.Handshake.parseOk("HELLO|PAIR|a|b|c|d|e"))
+    // Причина отказа и её человеческое объяснение.
+    val errLine = "HELLO_ERR|%D0%BA%D0%BE%D0%B4%20%D0%B8%D1%81%D1%82%D0%B5%D0%BA"
+    check("причина декодирована", "код истек", NetProtocol.Handshake.errorReason(errLine))
+    check("не отказ — null", null, NetProtocol.Handshake.errorReason(okLine))
+    check("истёкший код объяснён",
+        true, NetProtocol.Handshake.explain("код приглашения истёк").contains("Новый код"))
+    check("неверный код объяснён",
+        true, NetProtocol.Handshake.explain("неверный одноразовый код").contains("свежий QR"))
+    check("таймаут объяснён",
+        true, NetProtocol.Handshake.explain("истекло время ожидания подтверждения")
+            .contains("три минуты"))
+    check("отказ без причины", "Узел отказал без объяснения причины.",
+        NetProtocol.Handshake.explain(""))
+    check("неизвестная причина как есть", true,
+        NetProtocol.Handshake.explain("сломался").contains("сломался"))
+    check("фрагмент обрезан", true,
+        NetProtocol.Handshake.snippet("HELLO_OK|" + "x".repeat(100), 20).endsWith("…"))
+    check("пустой фрагмент", "пустой ответ", NetProtocol.Handshake.snippet(null))
+
     println("== Сеть Джарвисов: криптография ==")
     val pairA = NetCrypto.newKeyPair()
     val pairB = NetCrypto.newKeyPair()

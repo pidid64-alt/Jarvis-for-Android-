@@ -184,6 +184,117 @@ object NetProtocol {
     }
 
     /**
+     * Рукопожатие: служебные строки до шифрованного канала.
+     *
+     * `HELLO|режим|id|имя|ключ|nonce|proof` — приветствие вызывающего;
+     * `HELLO_OK|id|имя|ключ|nonce|proof` — согласие узла (6 полей);
+     * `PAIR_WAIT|id|имя|ключ|nonce|proof` — «запрос ушёл, жду подтверждения»;
+     * `HELLO_ERR|причина` — отказ.
+     *
+     * Раньше вызывающий ждал у `HELLO_OK` семь полей (как у `HELLO`) и поэтому
+     * отбрасывал любой честный ответ узла. Разбор вынесен сюда и покрыт тестами,
+     * чтобы число полей больше не разъезжалось.
+     */
+    data class Hello(
+        val head: String,
+        val id: String,
+        val name: String,
+        val publicKey: String,
+        val nonce: String,
+        val proof: String
+    )
+
+    object Handshake {
+        const val HELLO = "HELLO"
+        const val OK = "HELLO_OK"
+        const val WAIT = "PAIR_WAIT"
+        const val ERR = "HELLO_ERR"
+
+        /** Сколько полей у `HELLO_OK`/`PAIR_WAIT`: заголовок + пять значений. */
+        const val OK_FIELDS = 6
+        /** Сколько полей у `HELLO`: заголовок, режим и пять значений. */
+        const val HELLO_FIELDS = 7
+
+        fun head(line: String?): String =
+            line?.trim()?.substringBefore('|')?.uppercase().orEmpty()
+
+        fun isOk(line: String?): Boolean = head(line) == OK
+
+        fun isWait(line: String?): Boolean = head(line) == WAIT
+
+        fun isError(line: String?): Boolean = head(line) == ERR
+
+        /** Разбор `HELLO_OK`/`PAIR_WAIT`; null — если это не тот ответ. */
+        fun parse(line: String?, expected: String = OK): Hello? {
+            val parts = line?.trim()?.split('|') ?: return null
+            if (parts.size < OK_FIELDS) return null
+            val head = parts[0].uppercase()
+            if (head != expected.uppercase()) return null
+            val id = un(parts[1])
+            if (id.isBlank()) return null
+            return Hello(head, id, un(parts[2]), un(parts[3]), parts[4], parts[5])
+        }
+
+        fun parseOk(line: String?): Hello? = parse(line, OK)
+
+        fun parseWait(line: String?): Hello? = parse(line, WAIT)
+
+        /** Причина отказа из `HELLO_ERR|…`; null — если это не отказ. */
+        fun errorReason(line: String?): String? {
+            if (!isError(line)) return null
+            val raw = line!!.trim()
+            val bar = raw.indexOf('|')
+            if (bar < 0) return ""
+            return un(raw.substring(bar + 1)).trim()
+        }
+
+        /**
+         * Человеческое объяснение отказа узла: что случилось и что нажать.
+         * Неизвестные причины показываем как есть, но с подсказкой.
+         */
+        fun explain(reason: String): String {
+            val r = reason.lowercase()
+            return when {
+                r.contains("код") && (r.contains("истек") || r.contains("устар")) ->
+                    "Код приглашения истёк. Нажмите «Новый код» на втором телефоне " +
+                        "и подключитесь по свежему QR — старый код действует 10 минут."
+                r.contains("код") ->
+                    "Одноразовый код не совпал: приглашение уже использовано или на " +
+                        "втором телефоне нажали «Новый код». Возьмите свежий QR."
+                r.contains("время ожидания") || r.contains("подтвержд") && r.contains("истек") ->
+                    "На втором телефоне не подтвердили запрос за три минуты. " +
+                        "Повторите подключение и нажмите «Подключить» в карточке запроса."
+                r.contains("отклон") ->
+                    "Запрос отклонили на втором телефоне. Если это ошибка — " +
+                        "повторите подключение и подтвердите запрос."
+                r.contains("не подключено") || r.contains("не в сети") ->
+                    "Второй телефон не знает это устройство: сначала сопрягите его " +
+                        "по QR-коду, а уже потом сообщения дойдут сами."
+                r.contains("ключ устройства изменился") ->
+                    "У второго телефона сменился ключ (переустановка или сброс данных). " +
+                        "Удалите устройство из списка и сопрягите заново."
+                r.contains("подлинност") ->
+                    "Проверка подлинности не сошлась: устройства расходятся в ключах. " +
+                        "Сопрягите их заново по свежему коду."
+                r.contains("ключ") || r.contains("согласовать") ->
+                    "Не удалось согласовать общий ключ. Попробуйте подключиться ещё раз; " +
+                        "если повторяется — сопрягите устройства заново."
+                r.isBlank() -> "Узел отказал без объяснения причины."
+                else -> "Узел отказал: $reason"
+            }
+        }
+
+        /** Короткий безопасный фрагмент строки — для диагностики на экране. */
+        fun snippet(line: String?, max: Int = 60): String {
+            val clean = (line ?: "").trim()
+                .map { if (it.isWhitespace() || it.code < 32) ' ' else it }
+                .joinToString("")
+            if (clean.isEmpty()) return "пустой ответ"
+            return if (clean.length <= max) clean else clean.take(max) + "…"
+        }
+    }
+
+    /**
      * Текст для озвучки при получении сообщения:
      * «Иван (второй Джарвис) передаёт: я скоро буду».
      */

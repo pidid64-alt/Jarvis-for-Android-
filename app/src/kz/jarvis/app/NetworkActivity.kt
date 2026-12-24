@@ -29,6 +29,9 @@ class NetworkActivity : Activity() {
     private var receiver: BroadcastReceiver? = null
     private var refreshing = false
 
+    /** Последний ответ на попытку подключения: показываем на экране, а не только тостом. */
+    private var pairResult: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_page)
@@ -234,8 +237,8 @@ class NetworkActivity : Activity() {
                 val result = NetHub.pairWith(this, inv)
                 runOnUiThread {
                     connect.isEnabled = true
+                    pairResult = result
                     tvState.text = if (NetHub.isRunning()) "узел работает" else "выключена"
-                    Ui.toast(this, result)
                     build()
                 }
             }.start()
@@ -243,6 +246,18 @@ class NetworkActivity : Activity() {
         row.addView(paste)
         row.addView(connect)
         card.addView(row)
+        // Ответ узла остаётся на экране: тост легко пропустить, а разбираться нужно.
+        val result = TextView(this).apply {
+            text = pairResult ?: "Здесь появится ответ второго телефона."
+            setTextColor(
+                getColor(if (pairResult == null) R.color.text_dim else R.color.text_main)
+            )
+            textSize = 12.5f
+            setLineSpacing(Ui.dp(this@NetworkActivity, 2).toFloat(), 1f)
+            setPadding(0, Ui.dp(this@NetworkActivity, 8), 0, 0)
+            setTextIsSelectable(true)
+        }
+        card.addView(result)
         page.addView(card)
     }
 
