@@ -27,6 +27,15 @@ class BootReceiver : BroadcastReceiver() {
         // Напоминания и таймеры AlarmManager забывает после перезагрузки.
         try { ReminderScheduler.restore(context) } catch (e: Exception) { }
 
+        // Будильники ежедневного доклада и напоминаний о событиях.
+        try { Briefing.scheduleAll(context) } catch (e: Exception) { }
+
+        // Сеть Джарвисов: connectedDevice-службу Android разрешает поднять из
+        // фона, в отличие от микрофона. Узел нужен, чтобы сообщения доходили.
+        try {
+            if (Prefs.netEnabled(context)) NetHub.start(context)
+        } catch (e: Exception) { }
+
         // Wi‑Fi-службе не нужен микрофон, поэтому Android разрешает вернуть её
         // после загрузки отдельно от голосовой активации. При LOCKED_BOOT
         // обычные SharedPreferences ещё могут быть недоступны — тогда повторит

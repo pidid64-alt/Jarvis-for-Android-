@@ -57,6 +57,23 @@ class WakeWordService : Service() {
         const val ACTION_UI_ACTIVE = "kz.jarvis.app.action.UI_ACTIVE"
         const val ACTION_ENERGY_CHANGED = "kz.jarvis.app.action.ENERGY_CHANGED"
         const val ACTION_OFF = "kz.jarvis.app.action.OFF"
+        /** Временно отдать микрофон (запись голосового сообщения). */
+        const val ACTION_PAUSE_MIC = "kz.jarvis.app.action.PAUSE_MIC"
+        const val ACTION_RESUME_MIC = "kz.jarvis.app.action.RESUME_MIC"
+
+        /** Пауза микрофона: служба отпускает распознаватель на время записи. */
+        fun pauseMic(c: Context) {
+            try {
+                c.startService(Intent(c, WakeWordService::class.java).setAction(ACTION_PAUSE_MIC))
+            } catch (e: Exception) { }
+        }
+
+        /** Вернуть микрофон службе после записи. */
+        fun resumeMic(c: Context) {
+            try {
+                c.startService(Intent(c, WakeWordService::class.java).setAction(ACTION_RESUME_MIC))
+            } catch (e: Exception) { }
+        }
         const val EXTRA_TEXT = "kz.jarvis.app.extra.TEXT"
 
         private const val NOTIF_ID = 1
@@ -217,6 +234,9 @@ class WakeWordService : Service() {
     /** Показали ли «микрофон выключен в системе». */
     private var noticedMicMute = false
 
+    /** Микрофон временно отдан другому действию (запись голосового). */
+    @Volatile private var micPaused = false
+
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
@@ -253,6 +273,19 @@ class WakeWordService : Service() {
                 Prefs.setWakeOn(this, false)
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_PAUSE_MIC -> {
+                micPaused = true
+                followUp = false
+                waitingFollowUp = false
+                listenGen++
+                try { speech?.destroy() } catch (e: Exception) { }
+                speech = null
+                notifyState("Микрофон передан записи голосового…")
+            }
+            ACTION_RESUME_MIC -> {
+                micPaused = false
+                if (running) restartListening(400)
             }
             ACTION_SPEAK -> {
                 val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
@@ -482,7 +515,7 @@ class WakeWordService : Service() {
      * и микрофон «сбрасывался»).
      */
     private fun restartListening(delay: Long = 300, recreate: Boolean = false) {
-        if (!running) return
+        if (!running || micPaused) return
         val gen = ++listenGen
         ui.postDelayed({
             if (!running || gen != listenGen) return@postDelayed
@@ -555,6 +588,10 @@ class WakeWordService : Service() {
                 return
             }
             ui.postDelayed(this, WATCHDOG_MS)
+            if (micPaused) {
+                ui.postDelayed(this, WATCHDOG_MS)
+                return
+            }
             if (speaking || working || SpeechState.speaking()) return
             val idle = SystemClock.elapsedRealtime() - lastCallback
             when {

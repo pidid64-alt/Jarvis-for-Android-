@@ -95,6 +95,23 @@ object ReminderScheduler {
         return n
     }
 
+    /** Элемент напоминания для доклада и списков. */
+    data class Item(val id: Int, val at: Long, val text: String, val kind: String)
+
+    /** Напоминания и таймеры как данные (для доклада, сети и интерфейса). */
+    fun items(c: Context, kind: String? = null): List<Item> {
+        val arr = load(c)
+        val out = ArrayList<Item>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val k = o.optString("kind", KIND_REMINDER)
+            if (kind != null && k != kind) continue
+            out.add(Item(o.optInt("id", 0), o.optLong("at"), o.optString("text"), k))
+        }
+        out.sortBy { it.at }
+        return out
+    }
+
     fun list(c: Context, kind: String? = null): String {
         val arr = load(c)
         val items = ArrayList<JSONObject>()

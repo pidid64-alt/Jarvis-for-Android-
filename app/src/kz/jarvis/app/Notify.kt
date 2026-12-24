@@ -12,6 +12,9 @@ object Notify {
 
     const val CH_REMINDERS = "jarvis_reminders"
     const val CH_AUTO = "jarvis_auto"
+    const val CH_BRIEF = "jarvis_briefing"
+    const val CH_NETWORK = "jarvis_network"
+    const val CH_SCREEN = "jarvis_screen"
     private const val ID_REMINDER_BASE = 4200
 
     fun createChannels(c: Context) {
@@ -42,6 +45,31 @@ object Notify {
         )
         rem.description = "Голосовые напоминания, поставленные командой «напомни …»"
         nm.createNotificationChannel(rem)
+
+        val brief = NotificationChannel(
+            CH_BRIEF,
+            "Ежедневный доклад",
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        brief.description = "Утренний и вечерний доклад о планах, напоминаниях и погоде"
+        nm.createNotificationChannel(brief)
+
+        val net = NotificationChannel(
+            CH_NETWORK,
+            "Сеть Джарвисов",
+            NotificationManager.IMPORTANCE_HIGH
+        )
+        net.description = "Сообщения от подключённых устройств и запросы на подключение"
+        nm.createNotificationChannel(net)
+
+        val screen = NotificationChannel(
+            CH_SCREEN,
+            "Анализ экрана",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        screen.description = "Готовый разбор экрана и работа службы снимка"
+        screen.setShowBadge(false)
+        nm.createNotificationChannel(screen)
 
         val auto = NotificationChannel(
             CH_AUTO,
@@ -202,4 +230,81 @@ object Notify {
             c.getSystemService(NotificationManager::class.java).notify(77, n)
         } catch (e: Exception) { }
     }
+
+    /** Ежедневный доклад (утро/вечер) и напоминание о событии. */
+    fun briefing(c: Context, title: String, text: String) {
+        val open = PendingIntent.getActivity(
+            c, 21,
+            Intent(c, BriefingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = Notification.Builder(c, CH_BRIEF)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle(title)
+            .setContentText(text.lineSequence().firstOrNull() ?: text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java)
+                .notify(ID_REMINDER_BASE + 200 + (System.currentTimeMillis() % 50).toInt(), n)
+        } catch (e: Exception) { }
+    }
+
+    /** Сообщение от другого Джарвиса. */
+    fun networkMessage(c: Context, deviceName: String, text: String) {
+        val open = PendingIntent.getActivity(
+            c, 22,
+            Intent(c, NetworkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = Notification.Builder(c, CH_NETWORK)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle("$deviceName · сообщение")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java)
+                .notify(ID_REMINDER_BASE + 300 + (System.currentTimeMillis() % 100).toInt(), n)
+        } catch (e: Exception) { }
+    }
+
+    /** Запрос на подключение нового устройства: нужен ответ пользователя. */
+    fun networkPair(c: Context, deviceName: String) {
+        val open = PendingIntent.getActivity(
+            c, 23,
+            Intent(c, NetworkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = Notification.Builder(c, CH_NETWORK)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle("Запрос на подключение")
+            .setContentText("«$deviceName» хочет войти в вашу сеть Джарвисов — подтвердите в приложении.")
+            .setStyle(
+                Notification.BigTextStyle().bigText(
+                    "«$deviceName» хочет войти в вашу сеть Джарвисов.\n" +
+                        "Откройте «Сеть Джарвисов» и подтвердите подключение — без вашего согласия " +
+                        "устройство не получит доступ."
+                )
+            )
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java).notify(331, n)
+        } catch (e: Exception) { }
+    }
+
+    /** Служба анализа экрана: обязательное уведомление MediaProjection. */
+    fun screenService(c: Context): Notification =
+        Notification.Builder(c, CH_SCREEN)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle("Джарвис анализирует экран")
+            .setContentText("Снимок передаётся только по вашей команде")
+            .setOngoing(true)
+            .build()
 }

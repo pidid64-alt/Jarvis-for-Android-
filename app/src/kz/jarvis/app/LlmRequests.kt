@@ -108,4 +108,63 @@ object LlmRequests {
         sb.append("{\"role\":\"user\",\"content\":").append(json(text)).append("}]}")
         return sb.toString()
     }
+
+    // ------------------------------------------------- анализ экрана (фото)
+
+    /** Родной формат Gemini: текст + inline_data с base64 картинки. */
+    fun geminiVisionBody(
+        system: String,
+        prompt: String,
+        base64Jpeg: String,
+        maxTokens: Int = 900
+    ): String {
+        val sb = StringBuilder()
+        sb.append("{\"systemInstruction\":{\"parts\":[{\"text\":").append(json(system)).append("}]}")
+        sb.append(",\"contents\":[{\"role\":\"user\",\"parts\":[")
+            .append("{\"text\":").append(json(prompt)).append("},")
+            .append("{\"inline_data\":{\"mime_type\":\"image/jpeg\",\"data\":")
+            .append(json(base64Jpeg)).append("}}]}]")
+        sb.append(",\"generationConfig\":{\"temperature\":0.4,\"maxOutputTokens\":")
+            .append(maxTokens).append("}}")
+        return sb.toString()
+    }
+
+    /** Формат OpenAI: изображение передаётся data-URL внутри content. */
+    fun openAiVisionBody(
+        model: String,
+        system: String,
+        prompt: String,
+        base64Jpeg: String,
+        maxTokens: Int = 900
+    ): String {
+        val sb = StringBuilder()
+        sb.append("{\"model\":").append(json(model)).append(",\"messages\":[")
+        sb.append("{\"role\":\"system\",\"content\":").append(json(system)).append("},")
+        sb.append("{\"role\":\"user\",\"content\":[")
+        sb.append("{\"type\":\"text\",\"text\":").append(json(prompt)).append("},")
+        sb.append("{\"type\":\"image_url\",\"image_url\":{\"url\":")
+            .append(json("data:image/jpeg;base64," + base64Jpeg)).append("}}]}")
+        sb.append("],\"temperature\":0.4,\"max_tokens\":").append(maxTokens).append("}")
+        return sb.toString()
+    }
+
+    /** Формат Anthropic: блок image с base64, затем текст. */
+    fun anthropicVisionBody(
+        model: String,
+        system: String,
+        prompt: String,
+        base64Jpeg: String,
+        maxTokens: Int = 900
+    ): String {
+        val sb = StringBuilder()
+        sb.append("{\"model\":").append(json(model))
+            .append(",\"max_tokens\":").append(maxTokens)
+            .append(",\"temperature\":0.4,\"system\":").append(json(system))
+            .append(",\"messages\":[{\"role\":\"user\",\"content\":[")
+            .append("{\"type\":\"image\",\"source\":{\"type\":\"base64\",")
+            .append("\"media_type\":\"image/jpeg\",\"data\":").append(json(base64Jpeg)).append("}},")
+            .append("{\"type\":\"text\",\"text\":").append(json(prompt)).append("}")
+            .append("]}]}")
+        return sb.toString()
+    }
 }

@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="19"
-    android:versionName="2.9.4">
+    android:versionCode="20"
+    android:versionName="3.0.0">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -35,6 +35,15 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- «кто звонил последним», «перезвони» -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- завершение звонка командой «заверши звонок» (Android 9+) -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+
+    <!-- ежедневный доклад: системный календарь (создание/перенос/удаление событий) -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+
+    <!-- снимок экрана по команде (MediaProjection) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- «какой у меня номер» (номер SIM-карты) -->
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <!-- «яркость 40 процентов»: выдаётся пользователем в системном окне -->
@@ -99,6 +108,27 @@
             android:exported="false"
             android:label="@string/settings" />
 
+        <!-- Новые разделы: планы, звонки, сеть Джарвисов, анализ экрана -->
+        <activity
+            android:name=".BriefingActivity"
+            android:exported="false"
+            android:label="Daily Briefing" />
+
+        <activity
+            android:name=".CallsActivity"
+            android:exported="false"
+            android:label="Calls" />
+
+        <activity
+            android:name=".NetworkActivity"
+            android:exported="false"
+            android:label="JARVIS Network" />
+
+        <activity
+            android:name=".ScreenAnalysisActivity"
+            android:exported="false"
+            android:label="JARVIS Screen Analysis" />
+
         <!-- Фоновое ожидание слова «Джарвис».
              stopWithTask=false — служба живёт, даже когда приложение смахнули. -->
         <service
@@ -131,6 +161,24 @@
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
+
+        <!-- Будильник утреннего/вечернего доклада и напоминаний о событиях -->
+        <receiver
+            android:name=".BriefingReceiver"
+            android:exported="false" />
+
+        <!-- Узел сети Джарвисов: только локальная сеть, соединение шифруется -->
+        <service
+            android:name=".NetService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- Снимок экрана: служба живёт, пока действует разрешение MediaProjection -->
+        <service
+            android:name=".ScreenCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- Автоответчик: читает входящие уведомления мессенджеров и отвечает.
              Разрешение «доступ к уведомлениям» пользователь выдаёт в системных

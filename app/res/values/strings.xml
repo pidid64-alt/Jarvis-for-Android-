@@ -104,4 +104,8 @@
     <string name="claude_app_desc">Вместо запроса по API Джарвис откроет приложение (или claude.ai) и вставит туда найденный материал — вы попросите Клода сделать презентацию сами.</string>
     <string name="deck_open">Открыть последнюю презентацию</string>
     <string name="save">Сохранить</string>
+    <string name="nav_briefing">ПЛАНЫ</string>
+    <string name="nav_calls">ЗВОНКИ</string>
+    <string name="nav_network">СЕТЬ</string>
+    <string name="nav_screen">ЭКРАН</string>
 </resources>

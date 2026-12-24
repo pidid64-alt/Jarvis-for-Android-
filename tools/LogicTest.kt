@@ -1,6 +1,12 @@
 package kz.jarvis.tools
 
 import kz.jarvis.app.AssistantModes
+import kz.jarvis.app.BriefingParse
+import kz.jarvis.app.CallMatch
+import kz.jarvis.app.NetCrypto
+import kz.jarvis.app.NetProtocol
+import kz.jarvis.app.QrCode
+import kz.jarvis.app.VisionPrompt
 import kz.jarvis.app.AutoReplyLogic
 import kz.jarvis.app.ChatMedia
 import kz.jarvis.app.DateFacts
@@ -887,6 +893,185 @@ fun main() {
     check("из выдачи без «нашёл»", true, !Know.spokenFromHits(
         listOf(WebSearch.Hit("Марс", "Марс — четвёртая планета от Солнца.", "https://x", "Википедия"))
     ).contains("нашёл"))
+
+    println("== Секретарь: период доклада ==")
+    check("сегодня по плану", BriefingParse.Range.TODAY,
+        BriefingParse.rangeOf("что сегодня по плану"))
+    check("какие у меня дела", BriefingParse.Range.TODAY,
+        BriefingParse.rangeOf("какие у меня дела"))
+    check("планы на сегодня", BriefingParse.Range.TODAY,
+        BriefingParse.rangeOf("расскажи планы на сегодня"))
+    check("что у меня завтра", BriefingParse.Range.TOMORROW,
+        BriefingParse.rangeOf("что у меня завтра"))
+    check("планы на неделю", BriefingParse.Range.WEEK,
+        BriefingParse.rangeOf("что запланировано на эту неделю"))
+    check("что такое план — не доклад", null, BriefingParse.rangeOf("что такое план"))
+    check("напомни про встречу — не доклад", null,
+        BriefingParse.rangeOf("напомни про встречу через час"))
+    check("погода — не доклад", null, BriefingParse.rangeOf("какая погода"))
+    check("утренний доклад", BriefingParse.Kind.MORNING,
+        BriefingParse.kindOf("утренний доклад"))
+    check("вечерний доклад", BriefingParse.Kind.EVENING,
+        BriefingParse.kindOf("вечерний доклад"))
+    check("подтверждаю", true, BriefingParse.confirm("подтверждаю"))
+    check("да", true, BriefingParse.confirm("да"))
+    check("нет", true, BriefingParse.decline("нет"))
+    check("привет — не подтверждение", false, BriefingParse.confirm("привет"))
+
+    println("== Секретарь: время, тихие часы, события ==")
+    check("07:30", 450, BriefingParse.minuteOfDay("07:30"))
+    check("23", 1380, BriefingParse.minuteOfDay("23"))
+    check("25:00 — ошибка", null, BriefingParse.minuteOfDay("25:00"))
+    check("текст 07:05", "07:05", BriefingParse.clockText(425))
+    val quiet = BriefingParse.quietOf("23:00", "07:00")!!
+    check("тихие часы: 02:00 внутри", true, quiet.contains(120))
+    check("тихие часы: 23:30 внутри", true, quiet.contains(23 * 60 + 30))
+    check("тихие часы: 12:00 снаружи", false, quiet.contains(720))
+    val briefNow = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 10); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val added = BriefingParse.newEvent("добавь встречу с Иваном завтра в 15:30", briefNow)
+    check("событие создано", true, added is BriefingParse.NewEvent)
+    if (added is BriefingParse.NewEvent) {
+        check("название события", "Встреча с Иваном", added.title)
+        val cal = Calendar.getInstance().apply { timeInMillis = added.startMillis }
+        check("час события", 15, cal.get(Calendar.HOUR_OF_DAY))
+        check("минута события", 30, cal.get(Calendar.MINUTE))
+        check("день события — завтра", 1L, (added.startMillis - briefNow) / 86_400_000L)
+        check("длительность по умолчанию", 60, added.durationMin)
+    }
+    check("список покупок — не событие", null,
+        BriefingParse.newEvent("добавь в список покупок молоко", briefNow))
+    val noTime = BriefingParse.newEvent("добавь встречу с врачом", briefNow)
+    check("без времени — черновик", true, noTime is BriefingParse.DraftEvent)
+    val moved = BriefingParse.moveEvent("перенеси встречу с врачом на 18:00", briefNow)
+    check("перенос разобран", true, moved != null)
+    if (moved != null) {
+        check("что переносим", "врачом", moved.query)
+        val cal = Calendar.getInstance().apply { timeInMillis = moved.startMillis }
+        check("новый час", 18, cal.get(Calendar.HOUR_OF_DAY))
+    }
+    check("удаление разобрано", "встреча с врачом",
+        BriefingParse.deleteEvent("удали событие встреча с врачом"))
+    check("удали напоминание — не событие", null,
+        BriefingParse.deleteEvent("удали напоминание про хлеб"))
+
+    println("== Звонки: контакты и SIM ==")
+    val contacts = listOf(
+        CallMatch.Candidate("Иван Петров", "+77011112233", "мобильный"),
+        CallMatch.Candidate("Иван Сидоров", "+77014445566", "мобильный"),
+        CallMatch.Candidate("Мама", "+77017778899", "мобильный"),
+        CallMatch.Candidate("Пётр", "+77010001122", "рабочий")
+    )
+    check("поиск Ивана", 2, CallMatch.rank("Иван", contacts).size)
+    check("первый по имени", "Иван Петров", CallMatch.rank("Иван", contacts).first().name)
+    check("падеж «маме»", "Мама", CallMatch.rank("маме", contacts).firstOrNull()?.name)
+    check("точное имя", 100, CallMatch.score("Мама", "Мама"))
+    check("чужое имя", 0, CallMatch.score("Анна", "Иван"))
+    check("выбор второго", "Иван Сидоров",
+        CallMatch.choose("второй", contacts.take(2))?.name)
+    check("выбор по фамилии", "Иван Сидоров",
+        CallMatch.choose("Иван Сидоров", contacts)?.name)
+    check("вторая сим", 1, CallMatch.simChoice("позвони маме со второй сим"))
+    check("первая сим", 0, CallMatch.simChoice("набери с первой симки"))
+    check("sim 2", 1, CallMatch.simChoice("звони sim 2"))
+    check("без сим", null, CallMatch.simChoice("позвони маме"))
+    check("убрать сим", "маме", CallMatch.stripSim("маме со второй сим"))
+    check("4 минуты", "4 минуты", CallMatch.durationSpeech(240))
+    check("1 минута", "1 минута", CallMatch.durationSpeech(60))
+    check("5 минут", "5 минут", CallMatch.durationSpeech(300))
+    check("2 минуты 5 секунд", "2 минуты 5 секунд", CallMatch.durationSpeech(125))
+    check("0 секунд", "меньше секунды", CallMatch.durationSpeech(0))
+
+    println("== Сеть Джарвисов: протокол ==")
+    val msg = NetProtocol.make(
+        NetProtocol.Type.TEXT_MESSAGE, "dev-A", "dev-B",
+        mapOf(NetProtocol.Field.TEXT to "я скоро буду, сэр | проверка & тест"), now = 1000L, id = "id-1"
+    )
+    val line = NetProtocol.encode(msg)
+    val back = NetProtocol.decode(line)
+    check("тип сохранился", NetProtocol.Type.TEXT_MESSAGE, back?.type)
+    check("id сохранился", "id-1", back?.id)
+    check("текст с разделителями", "я скоро буду, сэр | проверка & тест",
+        back?.field(NetProtocol.Field.TEXT))
+    check("чужой формат — null", null, NetProtocol.decode("HELLO|1|2"))
+    check("битое время — null", null,
+        NetProtocol.decode("JNP1|TEXT_MESSAGE|x|не-число|a|b|"))
+    check("неизвестный тип — null", null,
+        NetProtocol.decode("JNP1|UNKNOWN|x|1|a|b|"))
+    check("лишние поля не ломают", "1",
+        NetProtocol.decode("JNP1|PING|x|1|a|b|newfield=1")?.field("newfield"))
+    val guard = NetProtocol.ReplayGuard()
+    val t = System.currentTimeMillis()
+    check("первый раз приняли", true, guard.accept("m1", t))
+    check("повтор отвергнут", false, guard.accept("m1", t))
+    check("старое отвергнуто", false, guard.accept("m2", t - 10 * 60_000L))
+    check("новое приняли", true, guard.accept("m3", t))
+    check("речь о сообщении", "Телефон Алекса передаёт: привет",
+        NetProtocol.incomingSpeech("Телефон Алекса", "привет"))
+
+    println("== Сеть Джарвисов: криптография ==")
+    val pairA = NetCrypto.newKeyPair()
+    val pairB = NetCrypto.newKeyPair()
+    val pubA = NetCrypto.publicText(pairA.public)
+    val pubB = NetCrypto.publicText(pairB.public)
+    check("ключ A читается", true, NetCrypto.publicFromText(pubA) != null)
+    val secretA = NetCrypto.sharedSecret(pairA.private, pairB.public)!!
+    val secretB = NetCrypto.sharedSecret(pairB.private, pairA.public)!!
+    check("ECDH совпадает", NetCrypto.hex(secretA), NetCrypto.hex(secretB))
+    val keyA = NetCrypto.pairKey(secretA, "123456", pubA, pubB)
+    val keyB = NetCrypto.pairKey(secretB, "123456", pubB, pubA)
+    check("ключ пары совпадает", NetCrypto.hex(keyA), NetCrypto.hex(keyB))
+    val wrong = NetCrypto.pairKey(secretA, "654321", pubA, pubB)
+    check("другой код — другой ключ", false, NetCrypto.hex(keyA) == NetCrypto.hex(wrong))
+    val sealed = NetCrypto.seal(keyA, "секретное сообщение".toByteArray())!!
+    check("расшифровка", "секретное сообщение",
+        NetCrypto.open(keyB, sealed)?.toString(Charsets.UTF_8))
+    check("чужим ключом не открыть", null, NetCrypto.open(wrong, sealed))
+    val tampered = sealed.copyOf().also { it[it.size - 1] = (it[it.size - 1] + 1).toByte() }
+    check("подмена отвергнута", null, NetCrypto.open(keyB, tampered))
+    val nonce = NetCrypto.random(16)
+    check("подтверждение совпадает",
+        NetCrypto.proof(keyA, nonce, "dev-A"), NetCrypto.proof(keyB, nonce, "dev-A"))
+    check("подтверждение с другим id не совпадает", false,
+        NetCrypto.proof(keyA, nonce, "dev-A") == NetCrypto.proof(keyA, nonce, "dev-B"))
+    check("постоянное сравнение", true, NetCrypto.sameSecret("abc", "abc"))
+    check("постоянное сравнение различает", false, NetCrypto.sameSecret("abc", "abd"))
+    check("код из 6 цифр", 6, NetCrypto.pairingCode().length)
+    check("hkdf длина", 32, NetCrypto.hkdf(NetCrypto.random(16), ByteArray(0), "info".toByteArray()).size)
+
+    println("== QR-код для подключения ==")
+    val qr = QrCode.encode("jarvis://pair?h=192.168.0.5&p=47811&k=123456")
+    check("QR построен", true, qr != null)
+    if (qr != null) {
+        check("размер QR: версия 3", 29, qr.size)
+        check("уголок искателя тёмный", true, qr.dark(0, 0))
+        check("уголок искателя: центр светлый", false, qr.dark(1, 1))
+        check("синхронизация по строке 6", true, qr.dark(6, 8) && !qr.dark(6, 9))
+    }
+    check("слишком длинный текст", null, QrCode.encode("x".repeat(700)))
+    check("ёмкость версии 1", 19, QrCode.dataCapacity(1, QrCode.Ecc.L))
+    check("ёмкость версии 10", 274, QrCode.dataCapacity(10, QrCode.Ecc.L))
+    check("версия для 100 байт", 5, QrCode.versionFor(100, QrCode.Ecc.L))
+
+    println("== Анализ экрана: режимы и подготовка снимка ==")
+    check("скажи ответ", VisionPrompt.Mode.SHORT, VisionPrompt.modeOf("скажи ответ"))
+    check("что мне ответить", VisionPrompt.Mode.REPLY, VisionPrompt.modeOf("что мне ответить"))
+    check("объясни полностью", VisionPrompt.Mode.DETAILED, VisionPrompt.modeOf("объясни полностью"))
+    check("проанализируй экран", VisionPrompt.Mode.FULL,
+        VisionPrompt.modeOf("проанализируй экран полностью"))
+    check("что на экране", VisionPrompt.Mode.FULL, VisionPrompt.modeOf("что на экране"))
+    check("не про экран", null, VisionPrompt.modeOf("какая погода"))
+    check("уменьшение снимка", 720 to 1280, VisionPrompt.scaledSize(1440, 2560, 1280))
+    check("маленький не растим", 800 to 600, VisionPrompt.scaledSize(800, 600, 1280))
+    check("качество JPEG", 70, VisionPrompt.jpegQuality(VisionPrompt.Mode.FULL))
+    check("заголовок панели", "JARVIS SCREEN ANALYSIS · Краткий ответ",
+        VisionPrompt.header(VisionPrompt.Mode.SHORT))
+    val longAnswer = "Первое предложение. " + "Ещё текст. ".repeat(80)
+    check("озвучка короче текста", true,
+        VisionPrompt.speakable(longAnswer, VisionPrompt.Mode.DETAILED).length < longAnswer.length)
+    check("чистка ответа", "ответ", VisionPrompt.cleanAnswer("```ответ```"))
 
     println("")
     println("пройдено: $passed, провалено: $failed")

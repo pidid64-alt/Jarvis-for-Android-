@@ -52,6 +52,38 @@ object Prefs {
     private const val K_STUDY_TOPIC = "study_pending_topic"
     private const val K_SCREEN_WATCH = "screen_watch"
 
+    // ежедневный доклад (секретарь)
+    private const val K_BRIEF_MORNING = "brief_morning"
+    private const val K_BRIEF_MORNING_TIME = "brief_morning_time"
+    private const val K_BRIEF_EVENING = "brief_evening"
+    private const val K_BRIEF_EVENING_TIME = "brief_evening_time"
+    private const val K_BRIEF_CALENDAR = "brief_calendar"
+    private const val K_BRIEF_REMINDERS = "brief_reminders"
+    private const val K_BRIEF_NOTES = "brief_notes"
+    private const val K_BRIEF_WEATHER = "brief_weather"
+    private const val K_BRIEF_VOICE = "brief_voice"
+    private const val K_QUIET_ON = "quiet_on"
+    private const val K_QUIET_FROM = "quiet_from"
+    private const val K_QUIET_TO = "quiet_to"
+    private const val K_CALENDAR_ID = "calendar_id"
+    private const val K_BRIEF_LAST = "brief_last"
+    private const val K_BRIEF_NOTIF = "brief_notifications"
+    private const val K_ARMED_EVENTS = "armed_events"
+
+    // звонки
+    private const val K_CALL_SHOW_TARGET = "call_show_target"
+    private const val K_CALL_REPORT = "call_report"
+
+    // анализ экрана
+    private const val K_SCREEN_SEND = "screen_send_image"
+    private const val K_SCREEN_LAST_MODE = "screen_last_mode"
+
+    // сеть Джарвисов
+    private const val K_NET_ENABLED = "net_enabled"
+    private const val K_NET_NAME = "net_device_name"
+    private const val K_NET_SHARE = "net_share_status"
+    private const val K_NET_PORT = "net_port"
+
     // секундомер
     private const val K_SW_RUN = "sw_run"
     private const val K_SW_START = "sw_start"
@@ -315,4 +347,127 @@ object Prefs {
         .putLong(K_SW_START, startedAt)
         .putLong(K_SW_ACC, accrued)
         .apply()
+
+    // ------------------------------------------------- ежедневный доклад
+
+    /** Утренний доклад включён (по умолчанию — да). */
+    fun briefingMorning(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_MORNING, true)
+    fun setBriefingMorning(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_MORNING, v).apply()
+
+    /** Время утреннего доклада, «ЧЧ:ММ». */
+    fun briefingMorningTime(c: Context): String =
+        sp(c).getString(K_BRIEF_MORNING_TIME, "07:30").orEmpty().ifBlank { "07:30" }
+
+    fun setBriefingMorningTime(c: Context, v: String) =
+        sp(c).edit().putString(K_BRIEF_MORNING_TIME, v.trim()).apply()
+
+    fun briefingEvening(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_EVENING, true)
+    fun setBriefingEvening(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_EVENING, v).apply()
+
+    fun briefingEveningTime(c: Context): String =
+        sp(c).getString(K_BRIEF_EVENING_TIME, "21:00").orEmpty().ifBlank { "21:00" }
+
+    fun setBriefingEveningTime(c: Context, v: String) =
+        sp(c).edit().putString(K_BRIEF_EVENING_TIME, v.trim()).apply()
+
+    fun briefingCalendar(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_CALENDAR, true)
+    fun setBriefingCalendar(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_CALENDAR, v).apply()
+
+    fun briefingReminders(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_REMINDERS, true)
+    fun setBriefingReminders(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_REMINDERS, v).apply()
+
+    fun briefingNotes(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_NOTES, true)
+    fun setBriefingNotes(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_NOTES, v).apply()
+
+    fun briefingWeather(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_WEATHER, true)
+    fun setBriefingWeather(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_WEATHER, v).apply()
+
+    /** Озвучивать доклад автоматически (иначе — только уведомление). */
+    fun briefingVoice(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_VOICE, true)
+    fun setBriefingVoice(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_VOICE, v).apply()
+
+    fun quietOn(c: Context): Boolean = sp(c).getBoolean(K_QUIET_ON, true)
+    fun setQuietOn(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_QUIET_ON, v).apply()
+
+    fun quietFrom(c: Context): String = sp(c).getString(K_QUIET_FROM, "23:00").orEmpty().ifBlank { "23:00" }
+    fun setQuietFrom(c: Context, v: String) = sp(c).edit().putString(K_QUIET_FROM, v.trim()).apply()
+
+    fun quietTo(c: Context): String = sp(c).getString(K_QUIET_TO, "07:00").orEmpty().ifBlank { "07:00" }
+    fun setQuietTo(c: Context, v: String) = sp(c).edit().putString(K_QUIET_TO, v.trim()).apply()
+
+    /** Тихие часы с учётом выключателя. */
+    fun quiet(c: Context): BriefingParse.Quiet? =
+        if (quietOn(c)) BriefingParse.quietOf(quietFrom(c), quietTo(c)) else null
+
+    /** Выбранный пользователем календарь (0 — спросить календарь по умолчанию). */
+    fun calendarId(c: Context): Long = sp(c).getLong(K_CALENDAR_ID, 0L)
+    fun setCalendarId(c: Context, v: Long) = sp(c).edit().putLong(K_CALENDAR_ID, v).apply()
+
+    /** Считать активные уведомления в докладе (нужен доступ к уведомлениям). */
+    fun briefingNotifications(c: Context): Boolean = sp(c).getBoolean(K_BRIEF_NOTIF, false)
+    fun setBriefingNotifications(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_BRIEF_NOTIF, v).apply()
+
+    /** События, о которых уже поставлено напоминание «через 15 минут». */
+    fun armedEvents(c: Context): Set<String> =
+        sp(c).getStringSet(K_ARMED_EVENTS, emptySet()) ?: emptySet()
+
+    fun setArmedEvents(c: Context, v: Set<String>) =
+        sp(c).edit().putStringSet(K_ARMED_EVENTS, v).apply()
+
+    /** Когда последний раз показывали доклад (чтобы не повторять дважды). */
+    fun lastBriefing(c: Context): Long = sp(c).getLong(K_BRIEF_LAST, 0L)
+    fun setLastBriefing(c: Context, v: Long) = sp(c).edit().putLong(K_BRIEF_LAST, v).apply()
+
+    // -------------------------------------------------------------- звонки
+
+    /** Перед звонком называть контакт и номер (по умолчанию — да). */
+    fun callShowTarget(c: Context): Boolean = sp(c).getBoolean(K_CALL_SHOW_TARGET, true)
+    fun setCallShowTarget(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_CALL_SHOW_TARGET, v).apply()
+
+    /** Докладывать о завершённом звонке (по умолчанию — да). */
+    fun callReport(c: Context): Boolean = sp(c).getBoolean(K_CALL_REPORT, true)
+    fun setCallReport(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_CALL_REPORT, v).apply()
+
+    // --------------------------------------------------------- анализ экрана
+
+    /** Разрешено ли отправлять снимок экрана внешнему ИИ (по умолчанию — да). */
+    fun screenSendImage(c: Context): Boolean = sp(c).getBoolean(K_SCREEN_SEND, true)
+    fun setScreenSendImage(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_SCREEN_SEND, v).apply()
+
+    fun screenLastMode(c: Context): String =
+        sp(c).getString(K_SCREEN_LAST_MODE, VisionPrompt.Mode.SHORT.name).orEmpty()
+
+    fun setScreenLastMode(c: Context, v: String) =
+        sp(c).edit().putString(K_SCREEN_LAST_MODE, v).apply()
+
+    // ------------------------------------------------------ сеть Джарвисов
+
+    fun netEnabled(c: Context): Boolean = sp(c).getBoolean(K_NET_ENABLED, false)
+    fun setNetEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_NET_ENABLED, v).apply()
+
+    /** Имя этого устройства в сети («Телефон Алекса»). */
+    fun netDeviceName(c: Context): String =
+        sp(c).getString(K_NET_NAME, "").orEmpty().ifBlank { android.os.Build.MODEL ?: "Джарвис" }
+
+    fun setNetDeviceName(c: Context, v: String) =
+        sp(c).edit().putString(K_NET_NAME, v.trim()).apply()
+
+    /** Разрешено ли отвечать на запросы о состоянии (заряд, сеть). */
+    fun netShareStatus(c: Context): Boolean = sp(c).getBoolean(K_NET_SHARE, true)
+    fun setNetShareStatus(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_NET_SHARE, v).apply()
+
+    /** TCP-порт узла сети. */
+    fun netPort(c: Context): Int = sp(c).getInt(K_NET_PORT, 47811)
+    fun setNetPort(c: Context, v: Int) = sp(c).edit().putInt(K_NET_PORT, v).apply()
 }
