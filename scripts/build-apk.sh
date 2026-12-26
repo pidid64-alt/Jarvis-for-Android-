@@ -119,24 +119,52 @@ PY
 echo "==> [6/7] zipalign"
 "$BT/bin/zipalign" -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
 
-echo "==> [8/8] подпись (debug-ключ)"
+echo "==> [8/8] подпись ключом Джарвиса"
 KS_DIR="$ROOT/keystore"; KS="$KS_DIR/jarvis.jks"
+CERT_FILE="$KS_DIR/backup/cert.sha256"
+
+# Ключ обязан быть тем самым: иначе APK не встанет поверх установленного.
+# Восстанавливаем его из частей, если файла нет или он повреждён.
+bash "$ROOT/scripts/restore-keystore.sh" || true
 if [ ! -f "$KS" ]; then
-  mkdir -p "$KS_DIR"
-  "$JAVA_BIN" sun.security.tools.keytool.Main -genkeypair -keystore "$KS" \
-    -storepass jarvis25 -keypass jarvis25 -alias jarvis \
-    -keyalg RSA -keysize 2048 -validity 10950 \
-    -dname "CN=Jarvis Debug, O=Jarvis, C=KZ" 2>/dev/null \
-  || "$JAVA_BIN" -cp "$KJAR" sun.security.tools.keytool.Main -genkeypair -keystore "$KS" \
-    -storepass jarvis25 -keypass jarvis25 -alias jarvis \
-    -keyalg RSA -keysize 2048 -validity 10950 \
-    -dname "CN=Jarvis Debug, O=Jarvis, C=KZ"
-  echo "Создан новый ключ: $KS"
+  if [ "${JARVIS_ALLOW_NEW_KEY:-0}" = "1" ]; then
+    mkdir -p "$KS_DIR"
+    echo "!!! ВНИМАНИЕ: создаётся НОВЫЙ ключ. APK не установится поверх старого приложения."
+    "$JAVA_BIN" -cp "$KJAR" sun.security.tools.keytool.Main -genkeypair -keystore "$KS" \
+      -storepass jarvis25 -keypass jarvis25 -alias jarvis \
+      -keyalg RSA -keysize 2048 -validity 10950 \
+      -dname "CN=Jarvis Debug, O=Jarvis, C=KZ"
+    echo "Новый ключ: $KS — сохраните его в keystore/backup (scripts/backup-keystore.sh)"
+  else
+    echo "ОШИБКА: нет ключа подписи $KS." >&2
+    echo "Он хранится в репозитории: восстановите командой scripts/restore-keystore.sh" >&2
+    echo "Новый ключ сознательно НЕ создаётся: обновление поверх установленного APK" >&2
+    echo "тогда не поставится. Если ключ действительно нужен новый:" >&2
+    echo "  JARVIS_ALLOW_NEW_KEY=1 bash scripts/build-apk.sh" >&2
+    exit 1
+  fi
 fi
 "$JAVA_BIN" -cp "$BT/lib/apksigner.jar" com.android.apksigner.ApkSignerTool sign \
   --ks "$KS" --ks-pass pass:jarvis25 --ks-key-alias jarvis \
   --out "$APK" "$OUT/aligned.apk"
-"$JAVA_BIN" -cp "$BT/lib/apksigner.jar" com.android.apksigner.ApkSignerTool verify --print-certs "$APK" | head -3
+
+# Проверяем, что подписали именно своим ключом (а не «каким-то»)
+CERT_GOT=$("$JAVA_BIN" -cp "$BT/lib/apksigner.jar" com.android.apksigner.ApkSignerTool verify \
+  --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr -d ' \r')
+echo "Отпечаток ключа: ${CERT_GOT:-нет}"
+if [ -f "$CERT_FILE" ]; then
+  CERT_WANT=$(tr -d ' \r\n' < "$CERT_FILE")
+  if [ "$CERT_GOT" != "$CERT_WANT" ]; then
+    echo "ОШИБКА: APK подписан не тем ключом (ожидался $CERT_WANT)." >&2
+    echo "Такой APK не установится поверх приложения — сборка остановлена." >&2
+    exit 1
+  fi
+  echo "Ключ совпадает с эталонным — обновление встанет поверх."
+else
+  echo "Эталонного отпечатка нет ($CERT_FILE) — создаю его для следующих сборок."
+  mkdir -p "$(dirname "$CERT_FILE")"
+  printf '%s\n' "$CERT_GOT" > "$CERT_FILE"
+fi
 
 echo ""
 echo "✅ ГОТОВО: $APK"
