@@ -7,8 +7,15 @@
 #   4. kotlin-compiler (fat-jar) — копия дистрибутива detekt-cli на GitHub
 # После запуска скрипта становится доступен scripts/build-apk.sh
 set -euo pipefail
-OPT=/opt
-mkdir -p $OPT 2>/dev/null || { echo "Нужен доступ к $OPT (sudo mkdir -p $OPT && sudo chown \$USER $OPT)"; exit 1; }
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# По умолчанию ставим в /opt; если прав нет — в toolchain/ внутри репозитория
+# (он в .gitignore), чтобы сборка работала и без sudo.
+OPT="${JARVIS_TOOLCHAIN:-/opt}"
+if ! mkdir -p "$OPT" 2>/dev/null || [ ! -w "$OPT" ]; then
+  OPT="$ROOT/toolchain"
+  mkdir -p "$OPT"
+  echo "==> /opt недоступен, тулчейн ставим в $OPT"
+fi
 
 echo "==> [1/4] Java 17 (jdk4py с PyPI)"
 mkdir -p $OPT/jdk && cd /tmp

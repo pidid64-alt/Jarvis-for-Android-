@@ -40,23 +40,44 @@ object Energy {
         mode: Mode,
         interactive: Boolean,
         charging: Boolean,
-        systemPowerSave: Boolean
+        systemPowerSave: Boolean,
+        idle: Boolean = false,
+        batteryLevel: Int = 100
     ): Long {
         if (charging && mode != Mode.SAVER) return 150L
+        // Doze: система всё равно душит микрофон и сеть, поэтому не дёргаемся
+        // каждые пару секунд — иначе телефон тратит заряд на борьбу с Doze.
+        if (idle) return when (mode) {
+            Mode.RESPONSIVE -> 2_000L
+            Mode.BALANCED -> 30_000L
+            Mode.SAVER -> 60_000L
+        }
+        val low = batteryLevel in 0..15
         return when (mode) {
             Mode.RESPONSIVE -> if (systemPowerSave && !interactive) 750L else 150L
             Mode.BALANCED -> when {
-                systemPowerSave && !interactive -> 4_000L
+                systemPowerSave && !interactive -> 5_000L
                 interactive -> 300L
-                else -> 1_500L
+                low -> 4_000L
+                else -> 2_500L
             }
             Mode.SAVER -> when {
                 charging -> 750L
-                systemPowerSave && !interactive -> 8_000L
+                systemPowerSave && !interactive -> 10_000L
                 interactive -> 1_200L
+                low -> 10_000L
                 else -> 6_000L
             }
         }
+    }
+
+    /** Как часто проверять «не умер ли распознаватель» — тоже за счёт батареи. */
+    fun watchdogMs(mode: Mode, interactive: Boolean, charging: Boolean): Long = when {
+        charging -> 12_000L
+        interactive -> 12_000L
+        mode == Mode.RESPONSIVE -> 15_000L
+        mode == Mode.BALANCED -> 30_000L
+        else -> 45_000L
     }
 
     /**

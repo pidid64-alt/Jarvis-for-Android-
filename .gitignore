@@ -8,7 +8,10 @@ releases/*.idsig
 
 # Local toolchain (fetched by scripts/fetch-toolchain.sh)
 toolchain/
-/keystore/
+
+# Ключ подписи лежит в репозитории осознанно: без него после пересоздания
+# окружения нечем подписать обновление, и APK перестаёт ставиться поверх
+# установленного. Пароль и алиас — в scripts/build-apk.sh (jarvis25 / jarvis).
 
 # Gradle (for Android Studio users)
 .gradle/
