@@ -657,20 +657,47 @@ fun main() {
     check("сломанный номер", null, ChatMedia.phoneForWa("номер не найден"))
     check("пусто", null, ChatMedia.phoneForWa(""))
 
+    println("== Пробуждение одной фразой ==")
+    val splitPlain = WakeWords.split("Джарвис, включи фонарик")
+    check("слово найдено", true, splitPlain.first)
+    check("команда отделена", "включи фонарик", splitPlain.second)
+    val splitMerged = WakeWords.split("джарвискоторый час")
+    check("слипшееся слово", true, splitMerged.first)
+    check("команда после слипшегося", "который час", splitMerged.second)
+    check("только слово — пустая команда", "", WakeWords.split("Джарвис").second)
+    check("без слова", false, WakeWords.split("включи музыку").first)
+    check("слово в середине", "какая погода", WakeWords.split("слушай джарвис какая погода").second)
+    check("цифры не теряются", "поставь будильник на 7 30",
+        WakeWords.split("Джарвис, поставь будильник на 7 30").second)
+
     println("== Энергопотребление ==")
     check("по умолчанию сбалансированный", Energy.Mode.BALANCED, Energy.Mode.DEFAULT)
     check("неизвестный режим — сбалансированный", Energy.Mode.BALANCED, Energy.Mode.byId(99))
     check("сбалансированный, экран включён", 300L,
         Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, true, false, false))
-    check("сбалансированный, экран выключен", 1_500L,
+    check("сбалансированный, экран выключен", 2_500L,
         Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, false, false, false))
     check("на зарядке без пауз", 150L,
         Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, false, true, false))
-    check("системная экономия усиливает паузу", 4_000L,
+    check("системная экономия усиливает паузу", 5_000L,
         Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, false, false, true))
+    check("сбалансированный при низком заряде", 4_000L,
+        Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, false, false, false, false, 12))
+    check("в Doze не дёргаем микрофон", 30_000L,
+        Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, false, false, false, true))
+    check("в Doze экономный ждёт минуту", 60_000L,
+        Energy.wakeRestartDelayMs(Energy.Mode.SAVER, false, false, false, true))
+    check("Doze важнее зарядки", 150L,
+        Energy.wakeRestartDelayMs(Energy.Mode.BALANCED, false, true, false, true))
+    check("watchdog на зарядке частый", 12_000L,
+        Energy.watchdogMs(Energy.Mode.BALANCED, false, true))
+    check("watchdog при погашенном экране реже", 30_000L,
+        Energy.watchdogMs(Energy.Mode.BALANCED, false, false))
+    check("watchdog в экономном ещё реже", 45_000L,
+        Energy.watchdogMs(Energy.Mode.SAVER, false, false))
     check("экономный режим", 6_000L,
         Energy.wakeRestartDelayMs(Energy.Mode.SAVER, false, false, false))
-    check("экономный + системная экономия", 8_000L,
+    check("экономный + системная экономия", 10_000L,
         Energy.wakeRestartDelayMs(Energy.Mode.SAVER, false, false, true))
     check("максимальная отзывчивость", 150L,
         Energy.wakeRestartDelayMs(Energy.Mode.RESPONSIVE, false, false, false))

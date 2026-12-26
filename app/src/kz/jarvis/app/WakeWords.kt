@@ -34,6 +34,37 @@ object WakeWords {
         return WAKE.containsMatchIn(normalize(text))
     }
 
+    /** «Джарвис» слиплось с командой: «джарвисвключи свет». */
+    private val MERGED = Regex("^(?:" + VARIANTS.joinToString("|") + ")")
+
+    /**
+     * Разбор одной фразы: есть ли слово-триггер и что осталось на команду.
+     *
+     * Понимает и «Джарвис, включи фонарик», и слипшееся распознавание
+     * «джарвискоторый час»: распознаватель не всегда ставит пробел.
+     */
+    fun split(text: String): Pair<Boolean, String> {
+        val original = text.trim()
+        if (original.isEmpty()) return false to ""
+        if (WAKE_IN_TEXT.containsMatchIn(original)) {
+            return true to clean(removeFromText(original))
+        }
+        val merged = MERGED.find(original.lowercase(java.util.Locale.ROOT)) ?: return false to ""
+        return true to clean(original.substring(merged.range.last + 1))
+    }
+
+    /** Убирает «слушай/эй/пожалуйста» в начале и лишние знаки. */
+    private fun clean(text: String): String {
+        var s = text.trim()
+        var guard = 0
+        while (guard++ < 4) {
+            val cut = FILLERS.replace(s, "").trim()
+            if (cut == s) break
+            s = cut
+        }
+        return s.trim().trim(',', '.', '!', '?', ':', ';', '-', '–', '—').trim()
+    }
+
     /**
      * Убирает «Джарвис» из фразы, оставляя саму команду:
      * «джарвис, который час» -> «который час».
@@ -50,6 +81,11 @@ object WakeWords {
         while (WAKE_IN_TEXT.containsMatchIn(s) && guard++ < 4) {
             s = WAKE_IN_TEXT.replace(s, " ")
         }
-        return s.replace(Regex("\\s+"), " ").trim().trim(',', '.', '!', '?')
+        return s.replace(Regex("\\s+"), " ").trim()
+            .trim(',', '.', '!', '?', ':', ';', '-', '–', '—')
+            .trim()
     }
+
+    /** Обращения и вежливость в начале команды: «слушай, включи свет». */
+    private val FILLERS = Regex("^(?:слушай|эй|окей|ок|ну|пожалуйста|будь добр|джарвис)[\\s,:;.!-]*")
 }

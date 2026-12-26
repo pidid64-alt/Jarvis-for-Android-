@@ -48,6 +48,9 @@ object NetHub {
     private const val PAIR_TIMEOUT_MS = 180_000L
     private const val HEARTBEAT_MS = 25_000L
     private const val DEAD_MS = 90_000L
+    /** Первая пауза перед повторным подключением и её предел. */
+    private const val RECONNECT_MIN_MS = 15_000L
+    private const val RECONNECT_MAX_MS = 300_000L
 
     /** Приглашение, закодированное в QR/тексте. */
     data class Invite(
@@ -64,6 +67,10 @@ object NetHub {
     private val taskWaiters = ConcurrentHashMap<String, (String) -> Unit>()
     private val replay = NetProtocol.ReplayGuard(512)
     private val approved = Collections.synchronizedSet(HashSet<String>())
+    /** Когда в следующий раз пробовать переподключение к устройству. */
+    private val attemptAt = ConcurrentHashMap<String, Long>()
+    /** Текущая пауза между попытками (растёт при неудачах). */
+    private val backoff = ConcurrentHashMap<String, Long>()
     private val denied = Collections.synchronizedSet(HashSet<String>())
 
     @Volatile private var appCtx: Context? = null
@@ -700,26 +707,47 @@ object NetHub {
         NetService.start(ctx)
     }
 
+    /**
+     * Переподключение с нарастающей паузой: 15 → 30 → 60 → 120 → 300 секунд.
+     *
+     * Раньше каждые 15 секунд шла попытка TCP-подключения к каждому устройству,
+     * даже если оно выключено сутками: это будило радиомодуль и сажало батарею.
+     */
     private fun reconnectLoop() {
         while (server != null || outgoingOnly) {
             try {
-                Thread.sleep(15_000L)
+                Thread.sleep(5_000L)
             } catch (e: InterruptedException) {
                 break
             }
             val ctx = appCtx ?: continue
+            val now = System.currentTimeMillis()
             for (peer in NetStore.peers(ctx)) {
                 if (conns.containsKey(peer.deviceId)) continue
                 if (peer.host.isBlank()) continue
                 if (peer.port <= 0) continue
                 if (NetStore.peer(ctx, peer.deviceId) == null) continue
-                try {
+                if ((attemptAt[peer.deviceId] ?: 0L) > now) continue
+                val ok = try {
                     connectSession(ctx, peer)
                 } catch (e: Exception) {
-                    // узел недоступен — попробуем в следующий раз
+                    false
                 }
+                scheduleNext(peer.deviceId, ok)
             }
         }
+    }
+
+    /** Когда следующий раз пробовать это устройство. */
+    private fun scheduleNext(deviceId: String, connected: Boolean) {
+        if (connected) {
+            backoff[deviceId] = RECONNECT_MIN_MS
+            attemptAt.remove(deviceId)
+            return
+        }
+        val next = ((backoff[deviceId] ?: RECONNECT_MIN_MS) * 2).coerceAtMost(RECONNECT_MAX_MS)
+        backoff[deviceId] = next
+        attemptAt[deviceId] = System.currentTimeMillis() + next
     }
 
     /** Исходящее соединение с уже подключённым устройством. */
@@ -772,6 +800,9 @@ object NetHub {
     private fun register(conn: Conn) {
         val id = conn.peerId ?: return
         conns.put(id, conn)?.close()
+        // связь есть — сбрасываем паузу, чтобы после обрыва пробовать сразу
+        attemptAt.remove(id)
+        backoff[id] = RECONNECT_MIN_MS
         val ctx = appCtx ?: return
         NetStore.updatePeer(ctx, id) {
             it.copy(

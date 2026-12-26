@@ -11,10 +11,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-JAVA_BIN="${JARVIS_JAVA:-/opt/jdk/jdk4py/java-runtime/bin/java}"
-BT="${JARVIS_BT:-/opt/psdk/tools/linux}"
-AJAR="${JARVIS_ANDROID_JAR:-/opt/psdk/34/public/android.jar}"
-KJAR="${JARVIS_KOTLIN_JAR:-/opt/detekt/detekt-cli-1.23.8/lib/detekt-cli-1.23.8-all.jar}"
+# первый существующий путь из списка: сначала локальный тулчейн, затем /opt
+first() { for p in "$@"; do [ -e "$p" ] && { echo "$p"; return 0; }; done; echo "$1"; }
+JAVA_BIN="${JARVIS_JAVA:-$(first "$ROOT/toolchain/jdk/jdk4py/java-runtime/bin/java" \
+    /opt/jdk/jdk4py/java-runtime/bin/java)}"
+BT="${JARVIS_BT:-$(first "$ROOT/toolchain/psdk/tools/linux" /opt/psdk/tools/linux)}"
+AJAR="${JARVIS_ANDROID_JAR:-$(first "$ROOT/toolchain/psdk/34/public/android.jar" \
+    /opt/psdk/34/public/android.jar)}"
+KJAR="${JARVIS_KOTLIN_JAR:-$(first \
+    "$ROOT/toolchain/detekt/detekt-cli-1.23.8/lib/detekt-cli-1.23.8-all.jar" \
+    /opt/detekt/detekt-cli-1.23.8/lib/detekt-cli-1.23.8-all.jar)}"
 
 OUT="$ROOT/app/build/offline"
 RELEASES="$ROOT/releases"

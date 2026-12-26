@@ -388,9 +388,32 @@ class WakeWordService : Service() {
 
     private fun wakeIdleDelay(): Long {
         val pm = powerManager
-        val interactive = try { pm?.isInteractive ?: true } catch (_: Exception) { true }
+        val interactive = isInteractive()
         val powerSave = try { pm?.isPowerSaveMode ?: false } catch (_: Exception) { false }
-        return Energy.wakeRestartDelayMs(energyMode, interactive, charging, powerSave)
+        val idle = isDeviceIdle()
+        return Energy.wakeRestartDelayMs(
+            energyMode, interactive, charging, powerSave, idle, batteryLevel()
+        )
+    }
+
+    private fun isInteractive(): Boolean = try {
+        powerManager?.isInteractive ?: true
+    } catch (e: Exception) {
+        true
+    }
+
+    /** Телефон в Doze: микрофон и сеть система всё равно душит. */
+    private fun isDeviceIdle(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 23) powerManager?.isDeviceIdleMode ?: false else false
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun batteryLevel(): Int = try {
+        (getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+    } catch (e: Exception) {
+        100
     }
 
     /**
@@ -496,7 +519,12 @@ class WakeWordService : Service() {
             // прилетали десятки IPC-callback в секунду. Для самой команды они
             // остаются — текст по-прежнему виден на сфере.
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, mode != Mode.WAKE)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            // в ожидании хватает двух гипотез: лишние — это CPU и трафик
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, if (mode == Mode.WAKE) 2 else 3)
+            // ожидание «Джарвиса» не требует облака: на многих прошивках это
+            // включает офлайн-модель и экономит радиомодуль (команду по-прежнему
+            // распознаём как обычно, без этого флага)
+            if (mode == Mode.WAKE) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             // Длинные команды (например, сообщение в WhatsApp) должны
             // распознаваться целиком, а не обрываться после двух слов.
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 900L)
@@ -587,7 +615,7 @@ class WakeWordService : Service() {
                 ui.postDelayed(this, remaining)
                 return
             }
-            ui.postDelayed(this, WATCHDOG_MS)
+            ui.postDelayed(this, Energy.watchdogMs(energyMode, isInteractive(), charging))
             if (micPaused) {
                 ui.postDelayed(this, WATCHDOG_MS)
                 return
@@ -656,8 +684,11 @@ class WakeWordService : Service() {
         lastTrigger = now
         beep()
 
-        // приложение открыто — команду послушает оно само
-        if (App.uiVisible) {
+        val phrase = tail?.trim().orEmpty()
+
+        // «Джарвис, включи фонарик» одной фразой — команда уже есть, окно не нужно
+        if (phrase.isEmpty() && App.uiVisible) {
+            // приложение открыто и команды в фразе нет — микрофон отдаём окну
             launchActivity(listen = true)
             restartListening(6_000)
             return true
@@ -670,9 +701,9 @@ class WakeWordService : Service() {
         notifyState("Слушаю команду…")
         overlay?.show("Слушаю, сэр…")
 
-        val phrase = tail?.trim().orEmpty()
         if (phrase.isNotEmpty()) {
             // «Джарвис, который час» — вся фраза уже в микрофоне, не переслушиваем
+            overlay?.show("«$phrase»")
             handleCommand(phrase)
             return true
         }
@@ -985,16 +1016,21 @@ class WakeWordService : Service() {
             silentDrops = 0
             val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             if (mode == Mode.WAKE) {
-                var hitText: String? = null
+                var hit = false
+                var bestTail = ""
                 if (!SpeechState.speaking() && texts != null) {
+                    // распознаватель даёт несколько гипотез: берём ту, где после
+                    // «Джарвис» осталось больше слов — команда не теряется
                     for (t in texts) {
-                        if (t != null && WakeWords.contains(t)) { hitText = t; break }
+                        if (t.isNullOrBlank()) continue
+                        val (isWake, tail) = WakeWords.split(t)
+                        if (!isWake) continue
+                        hit = true
+                        if (tail.length > bestTail.length) bestTail = tail
                     }
                 }
-                if (hitText != null) {
-                    // «Джарвис, который час» одной фразой — берём команду из хвоста
-                    val tail = WakeWords.removeFromText(hitText)
-                    onWake(tail.ifBlank { null })
+                if (hit) {
+                    onWake(bestTail.ifBlank { null })
                 } else {
                     restartListening(wakeIdleDelay())
                 }
