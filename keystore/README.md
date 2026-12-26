@@ -34,6 +34,21 @@ sha256sum -c <(cat keystore/backup/jarvis.jks.sha256 | sed 's|$|  keystore/jarvi
 Части — это **один** base64-поток, разрезанный по порядку номеров: склеивать
 только `1 → 2 → 3 → 4`.
 
+## Копия в Google Drive
+
+Копия лежит на Диске владельца (`pidid64@gmail.com`), доступ только у него:
+
+- файл: `Jarvis-keystore-backup.txt`
+- id: `1N9Y-YjpALdtAbzVtZmkQu7o-hjNOJEK9`
+- ссылка: https://drive.google.com/file/d/1N9Y-YjpALdtAbzVtZmkQu7o-hjNOJEK9/view
+
+Внутри — заголовок с паролем, обеими контрольными суммами и base64 ключа
+(76 символов в строке, между маркерами `BEGIN`/`END`). Проверено: декодирование
+файла из Drive даёт ключ с той же SHA-256, что и `backup/jarvis.jks.sha256`.
+
+Если смена ключа — обновите и копию: `bash scripts/restore-keystore.sh --export`
+и замените содержимое файла на Диске.
+
 ## Копия «в сейф»
 
 ```bash
