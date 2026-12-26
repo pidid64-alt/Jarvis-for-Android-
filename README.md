@@ -28,6 +28,10 @@ bash scripts/restore-keystore.sh --export   # копия в сейф (base64 + �
 bash scripts/backup-keystore.sh             # обновить резерв после смены ключа
 ```
 
+Копия ключа лежит ещё и в Google Диске владельца: `Jarvis-keystore-backup.txt`
+(id `1N9Y-YjpALdtAbzVtZmkQu7o-hjNOJEK9`) — с инструкцией и контрольными суммами
+внутри. Подробности — в `keystore/README.md`.
+
 Что изменилось в сборке: перед подписью она сама восстанавливает ключ, после
 подписи сверяет отпечаток сертификата и **отказывается** собирать APK, если
 ключ не тот. Новый ключ создаётся только осознанно — `JARVIS_ALLOW_NEW_KEY=1`
