@@ -14,6 +14,7 @@ import kz.jarvis.app.DateFacts
 import kz.jarvis.app.Deck
 import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
+import kz.jarvis.app.Fare
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
 import kz.jarvis.app.LlmRequests
@@ -1277,6 +1278,43 @@ fun main() {
     check("ёмкость версии 1", 19, QrCode.dataCapacity(1, QrCode.Ecc.L))
     check("ёмкость версии 10", 274, QrCode.dataCapacity(10, QrCode.Ecc.L))
     check("версия для 100 байт", 5, QrCode.versionFor(100, QrCode.Ecc.L))
+
+    println("== Оплата проезда: команда и пятизначный номер ==")
+    check("оплати проезд", true, Fare.isCommand("оплати проезд"))
+    check("оплатить проезд", true, Fare.isCommand("оплатить проезд"))
+    check("заплати за проезд", true, Fare.isCommand("заплати за проезд"))
+    check("я в автобусе", true, Fare.isCommand("я в автобусе"))
+    check("оплати проезд с номером", true, Fare.isCommand("оплати проезд 45217"))
+    check("не команда: про автобус в общем", false, Fare.isCommand("расскажи про автобусы в Астане"))
+    check("не команда: пусто", false, Fare.isCommand(""))
+    check("номер в конце фразы", "45217", Fare.parseCode("оплати проезд 45217"))
+    check("номер по одной цифре", "45217", Fare.parseCode("4 5 2 1 7"))
+    check("номер через дефис", "45217", Fare.parseCode("4-5-2-1-7"))
+    check("номер словами", "45217", Fare.parseCode("четыре пять два один семь"))
+    check("номер из ответа модели", "45217",
+        Fare.parseCode("4 5 2 1 7 маршрут 12"))
+    check("год — не номер", null, Fare.parseCode("это было в 2024 году"))
+    check("нули — не номер", null, Fare.parseCode("00000"))
+    check("с нуля не бывает", null, Fare.parseCode("01234"))
+    check("круглая сумма — не номер", null, Fare.parseCode("10000"))
+    check("три цифры мало", null, Fare.parseCode("123"))
+    check("шесть цифр — не номер", null, Fare.parseCode("452171"))
+    check("пусто — нет номера", null, Fare.parseCode(""))
+    check("номер не видно", null, Fare.parseCode("номер не видно"))
+    check("проверка номера: нормальный", true, Fare.plausible("45217"))
+    check("проверка номера: короткий", false, Fare.plausible("4521"))
+    check("проверка номера: с буквой", false, Fare.plausible("4521A"))
+    check("цифра словом", '4', Fare.digitOf("четыре"))
+    check("слово не цифра", null, Fare.digitOf("автобус"))
+    check("озвучка по цифрам", "четыре, пять, два, один, семь", Fare.spoken("45217"))
+    check("номер на экране группами", "4 5217", Fare.grouped("45217"))
+    check("короткий номер не трогаем", "42", Fare.grouped("42"))
+    check("приложение Avtobys узнаётся", true, Fare.appMatches("Avtobys"))
+    check("приложение с пометкой города", true, Fare.appMatches("Avtobys Astana"))
+    check("«Автобус» тоже подходит", true, Fare.appMatches("Городской автобус"))
+    check("2ГИС — не оплата", false, Fare.appMatches("2ГИС"))
+    check("инструкция просит пять цифр", true,
+        Fare.visionQuestion().contains("пять цифр"))
 
     println("== Камера: что считать командой ==")
     check("посмотри вокруг", true, VisionPrompt.isCamera("посмотри вокруг"))

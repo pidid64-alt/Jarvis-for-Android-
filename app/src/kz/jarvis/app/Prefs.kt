@@ -80,6 +80,9 @@ object Prefs {
     private const val K_SCREEN_SEND = "screen_send_image"
     private const val K_SCREEN_LAST_MODE = "screen_last_mode"
     private const val K_CAMERA_LOOK = "camera_look"
+    private const val K_FARE_APP = "fare_app"
+    private const val K_FARE_CODE = "fare_code"
+    private const val K_FARE_ROUTE = "fare_route"
 
     // сеть Джарвисов
     private const val K_NET_ENABLED = "net_enabled"
@@ -460,6 +463,24 @@ object Prefs {
     // --------------------------------------------------------- анализ экрана
 
     /** Разрешено ли отправлять снимок экрана внешнему ИИ (по умолчанию — да). */
+
+    /** Приложение оплаты проезда (пакет), которое выбрал сам Джарвис. */
+    fun fareApp(c: Context): String = sp(c).getString(K_FARE_APP, "").orEmpty()
+
+    fun setFareApp(c: Context, pkg: String) =
+        sp(c).edit().putString(K_FARE_APP, pkg).apply()
+
+    /** Последний номер оплаты: пригодится, если валидатор не читается. */
+    fun lastFareCode(c: Context): String = sp(c).getString(K_FARE_CODE, "").orEmpty()
+
+    fun setLastFareCode(c: Context, code: String) =
+        sp(c).edit().putString(K_FARE_CODE, code).apply()
+
+    /** Номер маршрута, прочитанный с валидатора (если попал в кадр). */
+    fun lastFareRoute(c: Context): String = sp(c).getString(K_FARE_ROUTE, "").orEmpty()
+
+    fun setLastFareRoute(c: Context, route: String) =
+        sp(c).edit().putString(K_FARE_ROUTE, route).apply()
 
     /** Разрешено ли Джарвису смотреть камерой по команде (один кадр). */
     fun cameraLook(c: Context): Boolean = sp(c).getBoolean(K_CAMERA_LOOK, true)

@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="27"
-    android:versionName="3.1.5">
+    android:versionCode="28"
+    android:versionName="3.1.6">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Камера: один кадр по команде «посмотри вокруг», только из видимого окна -->
@@ -135,6 +135,12 @@
             android:name=".ScreenAnalysisActivity"
             android:exported="false"
             android:label="JARVIS Screen Analysis" />
+
+        <!-- Оплата проезда: номер с валидатора, буфер обмена, приложение оплаты -->
+        <activity
+            android:name=".FareActivity"
+            android:exported="false"
+            android:label="JARVIS Fare" />
 
         <!-- Один кадр с камеры по команде: окно прозрачное, без интерфейса -->
         <activity

@@ -46,7 +46,24 @@ object Vision {
         val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
         val system = VisionPrompt.system(mode, source)
         val question = VisionPrompt.question(mode, userSaid, source)
+        return ask(c, system, question, b64)
+    }
 
+    /**
+     * Произвольный вопрос по кадру — тем же провайдером и с теми же
+     * разрешениями. Так оплата проезда просит у модели не «опиши экран», а
+     * конкретно пятизначный номер валидатора.
+     */
+    fun ask(c: Context, system: String, question: String, b64: String): String {
+        if (!externalAllowed(c)) {
+            return "Отправка изображений внешнему ИИ выключена, сэр. Включите её в настройках — " +
+                "без неё я не смогу посмотреть."
+        }
+        if (!Llm.ready(c)) return Llm.missingKeyText(c)
+        val p = Prefs.provider(c)
+        val key = Prefs.apiKey(c, p)
+        val model = Prefs.model(c, p)
+        val base = Prefs.baseUrl(c, p)
         return try {
             when (p.api) {
                 Providers.Api.GEMINI -> gemini(base, key, model, system, question, b64)
@@ -56,6 +73,16 @@ object Vision {
         } catch (e: Exception) {
             "Связь с моделью оборвалась: ${e.message?.take(120) ?: "ошибка сети"}"
         }
+    }
+
+    /** Удобная обёртка: кадр + свои инструкции. */
+    fun ask(c: Context, jpeg: ByteArray, system: String, question: String): String {
+        if (jpeg.isEmpty()) return "Кадр не получился, сэр."
+        if (jpeg.size > VisionPrompt.MAX_IMAGE_BYTES) {
+            return "Кадр слишком большой (${jpeg.size / 1024} КБ) — попробуйте ещё раз."
+        }
+        val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
+        return ask(c, system, question, b64)
     }
 
     // ---------------------------------------------------------- провайдеры
