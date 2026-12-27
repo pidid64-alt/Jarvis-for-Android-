@@ -44,6 +44,8 @@ class SettingsActivity : Activity() {
     private lateinit var tvNoiseDesc: TextView
     private lateinit var spEnergy: Spinner
     private lateinit var tvEnergyDesc: TextView
+    private lateinit var spSensitivity: Spinner
+    private lateinit var tvSensitivityDesc: TextView
     private lateinit var tvBgStatus: TextView
 
     // --- голос ---
@@ -118,6 +120,8 @@ class SettingsActivity : Activity() {
         tvNoiseDesc = findViewById(R.id.tvNoiseDesc)
         spEnergy = findViewById(R.id.spEnergy)
         tvEnergyDesc = findViewById(R.id.tvEnergyDesc)
+        spSensitivity = findViewById(R.id.spSensitivity)
+        tvSensitivityDesc = findViewById(R.id.tvSensitivityDesc)
         tvBgStatus = findViewById(R.id.tvBgStatus)
         spVoice = findViewById(R.id.spVoice)
         tvVoiceDesc = findViewById(R.id.tvVoiceDesc)
@@ -152,6 +156,7 @@ class SettingsActivity : Activity() {
         etAutoRules = findViewById(R.id.etAutoRules)
 
         setupEnergy()
+        setupSensitivity()
         setupVoice()
         setupResearch()
         setupAssistantModes()
@@ -794,6 +799,39 @@ class SettingsActivity : Activity() {
 
     private fun refreshEnergyDesc() {
         tvEnergyDesc.text = getString(R.string.energy_desc) + "\n\n" + Prefs.energyMode(this).hint
+    }
+
+    // ------------------------------------------- слышимость слова «Джарвис»
+
+    private fun setupSensitivity() {
+        spSensitivity.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            Energy.Sensitivity.values().map { it.title }
+        ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        spSensitivity.setSelection(Prefs.wakeSensitivity(this).id)
+        refreshSensitivityDesc()
+        spSensitivity.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                val chosen = Energy.Sensitivity.byId(pos)
+                if (chosen == Prefs.wakeSensitivity(this@SettingsActivity)) return
+                Prefs.setWakeSensitivity(this@SettingsActivity, chosen)
+                refreshSensitivityDesc()
+                WakeWordService.energyChanged(this@SettingsActivity)
+                Toast.makeText(
+                    this@SettingsActivity,
+                    "Слышимость: ${chosen.title.lowercase()}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+    }
+
+    private fun refreshSensitivityDesc() {
+        tvSensitivityDesc.text = getString(R.string.sensitivity_desc) + "\n\n" +
+            Prefs.wakeSensitivity(this).hint
     }
 
     // ------------------------------------------------------------------ голос

@@ -75,6 +75,7 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/CallMatch.kt" \
   "$ROOT/app/src/kz/jarvis/app/NetCrypto.kt" \
   "$ROOT/app/src/kz/jarvis/app/NetProtocol.kt" \
+  "$ROOT/app/src/kz/jarvis/app/LanScan.kt" \
   "$ROOT/app/src/kz/jarvis/app/QrCode.kt" \
   "$ROOT/app/src/kz/jarvis/app/VisionPrompt.kt" \
   "$ROOT/app/src/kz/jarvis/app/Update.kt" \
