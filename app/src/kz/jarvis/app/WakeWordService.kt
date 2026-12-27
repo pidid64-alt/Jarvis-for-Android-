@@ -203,6 +203,12 @@ class WakeWordService : Service() {
     /** Идёт долгая работа (поиск в интернете, Клод, сборка презентации). */
     @Volatile private var working = false
     private var lastTrigger = 0L
+    /** Когда Джарвиса звали последний раз (переживает перезапуск службы). */
+    private var lastWake = 0L
+    /** Уже слышали «Джарвис» в частичных результатах текущей сессии. */
+    private var partialWake = false
+    /** Сколько частичных результатов подряд содержит слово-триггер. */
+    private var partialHits = 0
     private var lastCallback = SystemClock.elapsedRealtime()
     private var snoozeUntil = 0L
     private var errorStreak = 0
@@ -301,6 +307,7 @@ class WakeWordService : Service() {
             }
             ACTION_ENERGY_CHANGED -> {
                 energyMode = Prefs.energyMode(this)
+            lastWake = Prefs.lastWakeAt(this)
             }
             ACTION_UI_ACTIVE -> {
                 // окно приложения открылось — отдаём ему микрофон немедленно,
@@ -392,8 +399,22 @@ class WakeWordService : Service() {
         val powerSave = try { pm?.isPowerSaveMode ?: false } catch (_: Exception) { false }
         val idle = isDeviceIdle()
         return Energy.wakeRestartDelayMs(
-            energyMode, interactive, charging, powerSave, idle, batteryLevel()
+            energyMode, interactive, charging, powerSave, idle, batteryLevel(),
+            sensitivity(), recentWake()
         )
+    }
+
+    private fun sensitivity(): Energy.Sensitivity =
+        try { Prefs.wakeSensitivity(this) } catch (e: Exception) { Energy.Sensitivity.BALANCED }
+
+    /**
+     * Недавно Джарвиса уже звали — значит человек рядом и, скорее всего,
+     * позовёт снова. В это время микрофон почти не закрываем: именно на паузах
+     * между сессиями и терялось «Джарвис», сказанное издалека.
+     */
+    private fun recentWake(): Boolean {
+        val last = lastWake
+        return last > 0 && System.currentTimeMillis() - last < Energy.RECENT_WAKE_MS
     }
 
     private fun isInteractive(): Boolean = try {
@@ -510,21 +531,26 @@ class WakeWordService : Service() {
 
     private fun recognizerIntent(): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            val sn = sensitivity()
+            val fast = sn != Energy.Sensitivity.ECONOMY
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            // В режиме ожидания partial results не используются, но раньше
-            // прилетали десятки IPC-callback в секунду. Для самой команды они
-            // остаются — текст по-прежнему виден на сфере.
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, mode != Mode.WAKE)
-            // в ожидании хватает двух гипотез: лишние — это CPU и трафик
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, if (mode == Mode.WAKE) 2 else 3)
-            // ожидание «Джарвиса» не требует облака: на многих прошивках это
-            // включает офлайн-модель и экономит радиомодуль (команду по-прежнему
-            // распознаём как обычно, без этого флага)
-            if (mode == Mode.WAKE) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // В ожидании частичные результаты нужны для быстрого отклика:
+            // «Джарвис» видно ещё до конца фразы. В экономичном профиле их не
+            // просим — это десятки IPC-callback в секунду.
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, mode != Mode.WAKE || fast)
+            // Больше гипотез — больше шансов, что «Джарвис» окажется хотя бы в
+            // одной: вдалеке распознаватель часто теряет слово в первом варианте.
+            putExtra(
+                RecognizerIntent.EXTRA_MAX_RESULTS,
+                if (mode == Mode.WAKE) (if (fast) 3 else 2) else 3
+            )
+            // Офлайн-модель экономит радиомодуль, но слышит хуже. Включаем её
+            // только когда пользователь сам выбрал экономию заряда.
+            if (mode == Mode.WAKE && !fast) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             // Длинные команды (например, сообщение в WhatsApp) должны
             // распознаваться целиком, а не обрываться после двух слов.
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 900L)
@@ -615,7 +641,9 @@ class WakeWordService : Service() {
                 ui.postDelayed(this, remaining)
                 return
             }
-            ui.postDelayed(this, Energy.watchdogMs(energyMode, isInteractive(), charging))
+            ui.postDelayed(
+                this, Energy.watchdogMs(energyMode, isInteractive(), charging, sensitivity())
+            )
             if (micPaused) {
                 ui.postDelayed(this, WATCHDOG_MS)
                 return
@@ -674,7 +702,7 @@ class WakeWordService : Service() {
      * приходится ждать 2–3 секунды. Теперь после сигнала микрофон свободен
      * почти сразу, а сферу с текстом «Слушаю, сэр…» видно поверх экрана.
      */
-    private fun onWake(tail: String? = null): Boolean {
+    private fun onWake(tail: String? = null, beepNow: Boolean = true): Boolean {
         // Джарвис сам сейчас говорит (доклад о презентации, напоминание,
         // ответ из окна приложения) — микрофон поймал его собственный голос,
         // а не человека. Это не пробуждение.
@@ -682,7 +710,9 @@ class WakeWordService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastTrigger < 3_500) return true // недавно срабатывали — молчим
         lastTrigger = now
-        beep()
+        lastWake = now
+        try { Prefs.setLastWakeAt(this, now) } catch (e: Exception) { }
+        if (beepNow) beep()
 
         val phrase = tail?.trim().orEmpty()
 
@@ -966,6 +996,9 @@ class WakeWordService : Service() {
             lastCallback = SystemClock.elapsedRealtime()
             silentDrops = 0
             errorStreak = 0
+            // новая сессия — счётчики частичных результатов начинаются заново
+            partialWake = false
+            partialHits = 0
             if (noticedMicDrop) {
                 // микрофон сбрасывался, но мы его вернули — сообщаем
                 noticedMicDrop = false
@@ -996,18 +1029,36 @@ class WakeWordService : Service() {
 
         override fun onPartialResults(partialResults: Bundle?) {
             lastCallback = SystemClock.elapsedRealtime()
+            val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             if (mode != Mode.WAKE) {
-                val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
+                val t = list?.firstOrNull()
                 if (!t.isNullOrBlank()) overlay?.update("«$t»")
                 return
             }
-            // В режиме ожидания слова НЕ рвём распознавание на середине фразы.
-            // Раньше «Джарвис» в частичном результате мгновенно гасил микрофон
-            // и перезапускал распознаватель — команда «Джарвис, который час»,
-            // сказанная одним выдохом, терялась, а пауза до следующего приёма
-            // речи ощущалась как «микрофон отключается на пару секунд».
-            // Теперь даём фразе договорить и разбираем её целиком в onResults.
+            if (SpeechState.speaking()) return
+            // Частичные результаты приходят ещё до конца фразы. Раньше мы их
+            // игнорировали и ждали onResults — то есть 1–2 секунды тишины,
+            // прежде чем Джарвис вообще отреагирует. Теперь слово находится
+            // раньше, но распознавание НЕ обрываем: команда из той же фразы
+            // («Джарвис, включи фонарик») продолжает писаться и приходит в
+            // onResults целиком.
+            val hit = list?.any { !it.isNullOrBlank() && WakeWords.contains(it) } == true
+            if (!hit) {
+                partialHits = 0
+                return
+            }
+            // Подтверждаем двумя частичными результатами подряд: одиночная
+            // случайная гипотеза не должна будить Джарвиса.
+            partialHits++
+            if (partialHits < 2 || partialWake) return
+            partialWake = true
+            lastWake = System.currentTimeMillis()
+            try { Prefs.setLastWakeAt(this@WakeWordService, lastWake) } catch (e: Exception) { }
+            // Это и есть быстрый отклик: сигнал и вибрация сразу, как только
+            // услышали имя, не дожидаясь, пока человек договорит.
+            beep()
+            overlay?.show("Слушаю, сэр…")
+            notifyState("Слышу вас, сэр…")
         }
 
         override fun onResults(results: Bundle?) {
@@ -1018,6 +1069,11 @@ class WakeWordService : Service() {
             if (mode == Mode.WAKE) {
                 var hit = false
                 var bestTail = ""
+                // «Джарвис» уже был слышен в частичных результатах: даже если
+                // финальная гипотеза его потеряла, человека мы услышали.
+                val fromPartial = partialWake
+                partialWake = false
+                partialHits = 0
                 if (!SpeechState.speaking() && texts != null) {
                     // распознаватель даёт несколько гипотез: берём ту, где после
                     // «Джарвис» осталось больше слов — команда не теряется
@@ -1029,8 +1085,17 @@ class WakeWordService : Service() {
                         if (tail.length > bestTail.length) bestTail = tail
                     }
                 }
-                if (hit) {
-                    onWake(bestTail.ifBlank { null })
+                if (hit || fromPartial) {
+                    if (!hit && fromPartial) {
+                        // финальная гипотеза потеряла имя — берём самый длинный
+                        // текст как команду, иначе слушаем её отдельно
+                        val tail = texts?.filter { !it.isNullOrBlank() }
+                            ?.maxByOrNull { it.length }
+                            ?.let { WakeWords.trimWake(it) }
+                            .orEmpty()
+                        bestTail = tail
+                    }
+                    onWake(bestTail.ifBlank { null }, beepNow = !fromPartial)
                 } else {
                     restartListening(wakeIdleDelay())
                 }
@@ -1067,11 +1132,18 @@ class WakeWordService : Service() {
             if (mode == Mode.WAKE &&
                 (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
             ) {
-                // Обычная тишина — не ошибка. Между одноразовыми сессиями
-                // делаем паузу согласно профилю батареи.
+                // Обычная тишина — не ошибка. Но если «Джарвис» уже прозвучал в
+                // частичных результатах, это не тишина, а вызов: отвечаем.
+                val heard = partialWake
+                partialWake = false
+                partialHits = 0
                 errorStreak = 0
                 silentDrops = 0
-                restartListening(wakeIdleDelay())
+                if (heard && !SpeechState.speaking()) {
+                    onWake(null, beepNow = false)
+                } else {
+                    restartListening(wakeIdleDelay())
+                }
                 return
             }
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {

@@ -14,6 +14,7 @@ import kz.jarvis.app.DateFacts
 import kz.jarvis.app.Deck
 import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
+import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
 import kz.jarvis.app.LlmRequests
 import kz.jarvis.app.OpenWifiLogic
@@ -89,7 +90,10 @@ fun main() {
     check("английское", true, WakeWords.contains("jarvis turn on the light"))
     check("опечатка распознавателя", true, WakeWords.contains("Джервис, включи фонарик"))
     check("ложное срабатывание", false, WakeWords.contains("привет, как дела"))
-    check("похожее слово не триггер", false, WakeWords.contains("джарвисон не при чём"))
+    check("слипшееся «Джарвис он»", true, WakeWords.contains("джарвисон не при чём"))
+    check("жарко — не триггер", false, WakeWords.contains("сегодня жарко"))
+    check("джакузи — не триггер", false, WakeWords.contains("включи джакузи"))
+    check("джаз — не триггер", false, WakeWords.contains("включи джаз"))
     check("пусто", false, WakeWords.contains(""))
     check("strip в начале", "который час", WakeWords.strip("Джарвис, который час"))
     check("strip в конце", "включи фонарик", WakeWords.strip("включи фонарик, джарвис"))
@@ -669,6 +673,96 @@ fun main() {
     check("слово в середине", "какая погода", WakeWords.split("слушай джарвис какая погода").second)
     check("цифры не теряются", "поставь будильник на 7 30",
         WakeWords.split("Джарвис, поставь будильник на 7 30").second)
+
+    println("== Слово-триггер издалека ==")
+    check("жарвис без 'д'", true, WakeWords.isWakeToken("жарвис"))
+    check("джарвиз", true, WakeWords.isWakeToken("джарвиз"))
+    check("джарвис с опечаткой", true, WakeWords.isWakeToken("джарвит"))
+    check("укороченное джарвис", true, WakeWords.isWakeToken("джарвис"))
+    check("джавис", true, WakeWords.isWakeToken("джавис"))
+    check("джарбис", true, WakeWords.isWakeToken("джарбис"))
+    check("латиница Jarvis", true, WakeWords.isWakeToken("Jarvis"))
+    check("латиница с опечаткой", true, WakeWords.isWakeToken("Jarvys"))
+    check("в кавычках и с запятой", true, WakeWords.isWakeToken("«Джарвис»,"))
+    check("обычное слово — не триггер", false, WakeWords.isWakeToken("включи"))
+    check("короткое созвучие — не триггер", false, WakeWords.isWakeToken("джем"))
+    check("цифры — не триггер", false, WakeWords.isWakeToken("2026"))
+    check("пустое — не триггер", false, WakeWords.isWakeToken("   "))
+    check("распознано «жарвис» — это вызов", true, WakeWords.split("жарвис какая погода").first)
+    check("команда после «жарвис»", "какая погода",
+        WakeWords.split("жарвис какая погода").second)
+    check("слипшееся с опечаткой", true, WakeWords.split("джарвизкоторый час").first)
+    check("команда после слипшегося", "который час",
+        WakeWords.split("джарвизкоторый час").second)
+    check("в середине фразы", "включи свет", WakeWords.split("ну жарвис включи свет").second)
+    check("обычная фраза не будит", false, WakeWords.split("включи свет в комнате").first)
+    check("убираем имя из команды", "включи фонарик", WakeWords.trimWake("жарвис включи фонарик"))
+    check("убираем латиницу", "включи фонарик", WakeWords.trimWake("Jarvis включи фонарик"))
+    check("одна опечатка: расстояние 1", 1, WakeWords.distance("джарвит", "джарвис"))
+    check("перестановка букв: расстояние 2", 2, WakeWords.distance("джарвис", "джварис"))
+
+    println("== Быстрый отклик и слышимость ==")
+    check("по умолчанию — баланс", Energy.Sensitivity.BALANCED, Energy.Sensitivity.DEFAULT)
+    check("неизвестная чувствительность — баланс", Energy.Sensitivity.BALANCED,
+        Energy.Sensitivity.byId(99))
+    check("начеку: пауза короче", 900L,
+        Energy.adjustWakeDelay(2_500L, Energy.Mode.BALANCED, Energy.Sensitivity.ALWAYS, false))
+    check("начеку сразу после вызова", 250L,
+        Energy.adjustWakeDelay(900L, Energy.Mode.BALANCED, Energy.Sensitivity.ALWAYS, true))
+    check("баланс после вызова — слушаем почти сразу", 500L,
+        Energy.adjustWakeDelay(2_500L, Energy.Mode.BALANCED, Energy.Sensitivity.BALANCED, true))
+    check("баланс без вызова — как в профиле", 2_500L,
+        Energy.adjustWakeDelay(2_500L, Energy.Mode.BALANCED, Energy.Sensitivity.BALANCED, false))
+    check("экономия не даёт паузу меньше 3 с", 3_000L,
+        Energy.adjustWakeDelay(2_500L, Energy.Mode.BALANCED, Energy.Sensitivity.ECONOMY, true))
+    check("экономия не трогает отзывчивый режим", 150L,
+        Energy.adjustWakeDelay(150L, Energy.Mode.RESPONSIVE, Energy.Sensitivity.ECONOMY, true))
+    check("на зарядке экономить нечего", 150L,
+        Energy.adjustWakeDelay(150L, Energy.Mode.BALANCED, Energy.Sensitivity.ECONOMY, false, true))
+    check("в Doze пауза остаётся большой", 30_000L,
+        Energy.adjustWakeDelay(30_000L, Energy.Mode.BALANCED, Energy.Sensitivity.ALWAYS, false,
+            idle = true))
+    check("в Doze после вызова — короче, но не мгновенно", 5_000L,
+        Energy.adjustWakeDelay(30_000L, Energy.Mode.BALANCED, Energy.Sensitivity.ALWAYS, true,
+            idle = true))
+    check("в Doze экономный профиль не сокращает", 60_000L,
+        Energy.adjustWakeDelay(60_000L, Energy.Mode.SAVER, Energy.Sensitivity.ECONOMY, true,
+            idle = true))
+    check("начеку: watchdog чаще", 12_000L,
+        Energy.watchdogMs(Energy.Mode.BALANCED, false, false, Energy.Sensitivity.ALWAYS))
+    check("8 минут — ещё начеку", true, Energy.RECENT_WAKE_MS > 8 * 60_000L)
+    check("слышимость через профиль батареи", 500L,
+        Energy.wakeRestartDelayMs(
+            Energy.Mode.BALANCED, false, false, false, false, 80,
+            Energy.Sensitivity.BALANCED, true
+        ))
+    check("экономия при погашенном экране — 3 с", 3_000L,
+        Energy.wakeRestartDelayMs(
+            Energy.Mode.BALANCED, false, false, false, false, 80,
+            Energy.Sensitivity.ECONOMY, false
+        ))
+    check("начеку в экономном профиле — 900 мс", 900L,
+        Energy.wakeRestartDelayMs(
+            Energy.Mode.SAVER, false, false, false, false, 80,
+            Energy.Sensitivity.ALWAYS, false
+        ))
+
+    println("== Поиск своих устройств после смены IP ==")
+    check("домашний адрес приватный", true, LanScan.isPrivate("192.168.1.7"))
+    check("10.x приватный", true, LanScan.isPrivate("10.0.0.5"))
+    check("172.20 приватный", true, LanScan.isPrivate("172.20.3.4"))
+    check("172.32 — публичный", false, LanScan.isPrivate("172.32.3.4"))
+    check("внешний адрес не сканируем", false, LanScan.isPrivate("8.8.8.8"))
+    check("мусор — не адрес", false, LanScan.isPrivate("не адрес"))
+    val hosts = LanScan.hostsFor("192.168.1.7")
+    check("в подсети 253 чужих адреса", 253, hosts.size)
+    check("свой адрес не сканируем", false, hosts.contains("192.168.1.7"))
+    check("сосед в списке", true, hosts.contains("192.168.1.8"))
+    check("шлюз в списке", true, hosts.contains("192.168.1.1"))
+    check("последний адрес в списке", true, hosts.contains("192.168.1.254"))
+    check("сломанный IP — пусто", 0, LanScan.hostsFor("192.168.1").size)
+    check("кандидаты не пустые при живой сети или пустые без неё", true,
+        LanScan.candidates().all { LanScan.isPrivate(it) })
 
     println("== Энергопотребление ==")
     check("по умолчанию сбалансированный", Energy.Mode.BALANCED, Energy.Mode.DEFAULT)

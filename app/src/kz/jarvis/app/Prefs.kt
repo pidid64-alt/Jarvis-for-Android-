@@ -10,6 +10,8 @@ object Prefs {
     private const val K_WAKE = "wake_on"
     private const val K_NOISE = "noise_suppressor"
     private const val K_ENERGY = "energy_mode"
+    private const val K_SENSITIVITY = "wake_sensitivity"
+    private const val K_LAST_WAKE = "last_wake_at"
     private const val K_HELLO = "said_hello"
     private const val K_SNOOZE = "snooze_until"
     private const val K_BOOT_HINT = "boot_hint_shown"
@@ -155,6 +157,18 @@ object Prefs {
 
     fun setEnergyMode(c: Context, mode: Energy.Mode) =
         sp(c).edit().putInt(K_ENERGY, mode.id).apply()
+
+    /** Насколько быстро служба должна слышать «Джарвис» (ценой заряда). */
+    fun wakeSensitivity(c: Context): Energy.Sensitivity =
+        Energy.Sensitivity.byId(sp(c).getInt(K_SENSITIVITY, Energy.Sensitivity.DEFAULT.id))
+
+    fun setWakeSensitivity(c: Context, v: Energy.Sensitivity) =
+        sp(c).edit().putInt(K_SENSITIVITY, v.id).apply()
+
+    /** Когда Джарвис последний раз услышал своё имя (0 — не слышал). */
+    fun lastWakeAt(c: Context): Long = sp(c).getLong(K_LAST_WAKE, 0L)
+
+    fun setLastWakeAt(c: Context, v: Long) = sp(c).edit().putLong(K_LAST_WAKE, v).apply()
 
     fun saidHello(c: Context): Boolean = sp(c).getBoolean(K_HELLO, false)
     fun setSaidHello(c: Context) = sp(c).edit().putBoolean(K_HELLO, true).apply()

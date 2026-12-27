@@ -29,9 +29,66 @@ object WakeWords {
             .trim()
 
     /** Есть ли в фразе слово-триггер. */
-    fun contains(text: String): Boolean {
-        if (text.isBlank()) return false
-        return WAKE.containsMatchIn(normalize(text))
+    fun contains(text: String): Boolean = split(text).first
+
+    /** Латиница: «Jarvis» и близкие варианты распознавания. */
+    private val LATIN = setOf(
+        "jarvis", "jarvys", "jervis", "jarwis", "javis", "jarvas", "jarvus", "jarves"
+    )
+
+    /**
+     * Похоже ли отдельное слово на «Джарвис».
+     *
+     * Расстояние — главная причина, по которой Джарвис «не слышит»: вдалеке
+     * распознаватель отдаёт «джарвис», «джарвиз», «жарвис», «джавис», «джарвис т».
+     * Список вариантов так не покрыть, поэтому к нему добавлены правила: начало
+     * слова и одна опечатка (Левенштейн ≤ 1) для слов длиной от пяти букв.
+     */
+    fun isWakeToken(token: String): Boolean {
+        val t = token.lowercase(java.util.Locale.ROOT)
+            .replace('ё', 'е')
+            .trim('.', ',', '!', '?', ':', ';', '-', '–', '—', '«', '»', '"', '(', ')')
+        if (t.isEmpty()) return false
+        if (t in VARIANTS) return true
+        if (t.all { it in 'a'..'z' }) return t in LATIN
+        // Слово из одних цифр или короче четырёх букв не может быть именем
+        if (t.length < 4 || t.none { it in 'а'..'я' }) return false
+        // «жарвис» (распознаватель потерял «д»), «ярвис», «джарбис»
+        if (t.startsWith("жарв") || t.startsWith("ярви")) return true
+        if (t.startsWith("джарб") && t.length in 5..8) return true
+        // Начало имени: «джарвис», «джарвиз», «джарв», «джарвискоторый»…
+        // Допускаем до двух лишних букв на конце («джарвисон» = «Джарвис он»),
+        // но не «джар» и не «джар-джар»: иначе служба просыпается на всё подряд.
+        val stem = "джарвис"
+        var n = stem.length
+        while (n >= 5) {
+            if (t.startsWith(stem.substring(0, n))) return t.length - n <= 2
+            n--
+        }
+        if (t.length >= 5 && t.startsWith("джав")) return true
+        // одна опечатка в середине: «джарвит», «джарвс», «джаврис»
+        if (t.length in 5..9 && distance(t, "джарвис") <= 1) return true
+        return false
+    }
+
+    /** Расстояние Левенштейна; для коротких слов этого достаточно. */
+    fun distance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var prev = IntArray(b.length + 1) { it }
+        var cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            }
+            val swap = prev
+            prev = cur
+            cur = swap
+        }
+        return prev[b.length]
     }
 
     /** «Джарвис» слиплось с командой: «джарвисвключи свет». */
@@ -49,8 +106,16 @@ object WakeWords {
         if (WAKE_IN_TEXT.containsMatchIn(original)) {
             return true to clean(removeFromText(original))
         }
-        val merged = MERGED.find(original.lowercase(java.util.Locale.ROOT)) ?: return false to ""
-        return true to clean(original.substring(merged.range.last + 1))
+        val merged = MERGED.find(original.lowercase(java.util.Locale.ROOT))
+        if (merged != null) return true to clean(original.substring(merged.range.last + 1))
+        // Последняя попытка — «похоже на Джарвиса» по словам: так ловятся
+        // «жарвис», «джарвиз», «джавис», которые не попали в список вариантов.
+        val words = original.split(Regex("\\s+")).filter { it.isNotBlank() }
+        for ((i, w) in words.withIndex()) {
+            if (!isWakeToken(w)) continue
+            return true to clean(words.drop(i + 1).joinToString(" "))
+        }
+        return false to ""
     }
 
     /** Убирает «слушай/эй/пожалуйста» в начале и лишние знаки. */
@@ -84,6 +149,16 @@ object WakeWords {
         return s.replace(Regex("\\s+"), " ").trim()
             .trim(',', '.', '!', '?', ':', ';', '-', '–', '—')
             .trim()
+    }
+
+    /**
+     * Остаток фразы без слова-триггера — на случай, когда финальная гипотеза
+     * распознавателя имени не содержит, а мы его уже слышали по частям.
+     */
+    fun trimWake(text: String): String {
+        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return ""
+        return clean(words.filterNot { isWakeToken(it) }.joinToString(" "))
     }
 
     /** Обращения и вежливость в начале команды: «слушай, включи свет». */

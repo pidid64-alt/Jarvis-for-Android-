@@ -78,6 +78,12 @@ object NetHub {
     @Volatile private var reconnectThread: Thread? = null
     @Volatile private var outgoingOnly = false
     @Volatile private var acceptThread: Thread? = null
+    /** Подпись текущей сети (наши адреса): по ней ловим смену Wi‑Fi и IP. */
+    @Volatile private var netSignature = ""
+    @Volatile private var discovering = false
+    @Volatile private var lastDiscoverAt = 0L
+    /** Не чаще раза в полминуты: обход подсети не бесплатный. */
+    private const val DISCOVER_COOLDOWN_MS = 30_000L
     @Volatile var lastError: String? = null
         private set
 
@@ -680,6 +686,15 @@ object NetHub {
             }
             if (ok) alive++ else silent += p.name
         }
+        if (silent.isNotEmpty()) {
+            // Сохранённый адрес мог устареть (роутер выдал другой IP) —
+            // ищем свои устройства в подсети, не дожидаясь таймера.
+            lastDiscoverAt = 0L
+            discover(ctx)
+            alive = peers.count { conns.containsKey(it.deviceId) }
+            silent.clear()
+            silent.addAll(peers.filter { !conns.containsKey(it.deviceId) }.map { it.name })
+        }
         broadcast(ctx)
         return when {
             silent.isEmpty() -> "Связь есть со всеми устройствами, сэр."
@@ -714,6 +729,7 @@ object NetHub {
      * даже если оно выключено сутками: это будило радиомодуль и сажало батарею.
      */
     private fun reconnectLoop() {
+        var failures = 0
         while (server != null || outgoingOnly) {
             try {
                 Thread.sleep(5_000L)
@@ -722,20 +738,108 @@ object NetHub {
             }
             val ctx = appCtx ?: continue
             val now = System.currentTimeMillis()
+
+            // Сменилась сеть (другой Wi‑Fi, включили точку доступа, роутер выдал
+            // новый IP) — старые паузы и адреса больше не актуальны.
+            val sig = LanScan.localAddresses().sorted().joinToString(",")
+            if (sig != netSignature) {
+                val wasEmpty = netSignature.isEmpty()
+                netSignature = sig
+                attemptAt.clear()
+                backoff.clear()
+                if (!wasEmpty && sig.isNotEmpty()) {
+                    // Адреса точно поменялись: ищем свои устройства сразу.
+                    failures = 0
+                    discover(ctx)
+                }
+            }
+
+            var tried = 0
+            var failedHere = 0
             for (peer in NetStore.peers(ctx)) {
                 if (conns.containsKey(peer.deviceId)) continue
-                if (peer.host.isBlank()) continue
                 if (peer.port <= 0) continue
                 if (NetStore.peer(ctx, peer.deviceId) == null) continue
                 if ((attemptAt[peer.deviceId] ?: 0L) > now) continue
+                tried++
                 val ok = try {
                     connectSession(ctx, peer)
                 } catch (e: Exception) {
                     false
                 }
+                if (!ok) failedHere++
                 scheduleNext(peer.deviceId, ok)
             }
+            if (tried == 0) continue
+            failures = if (failedHere > 0) failures + 1 else 0
+            // Две неудачи подряд по сохранённым адресам — почти наверняка IP
+            // поменялся. Один раз обходим подсеть и находим устройство заново.
+            if (failures >= 2) {
+                failures = 0
+                discover(ctx)
+            }
         }
+    }
+
+    /**
+     * Обход локальной подсети: ищем свои устройства по новому адресу.
+     *
+     * Стучимся только в порт Джарвиса (быстрый TCP-коннект), а рукопожатие
+     * делаем лишь там, где порт открыт: чужое устройство отвалится на проверке
+     * ключа пары и останется нетронутым.
+     */
+    fun discover(c: Context): Int {
+        val ctx = c.applicationContext
+        appCtx = ctx
+        if (discovering) return 0
+        val now = System.currentTimeMillis()
+        if (now - lastDiscoverAt < DISCOVER_COOLDOWN_MS) return 0
+        val targets = NetStore.peers(ctx).filter { !conns.containsKey(it.deviceId) }
+        if (targets.isEmpty()) return 0
+        val port = Prefs.netPort(ctx)
+        val hosts = LanScan.candidates()
+        if (hosts.isEmpty()) return 0
+        discovering = true
+        lastDiscoverAt = now
+        val found = java.util.concurrent.atomic.AtomicInteger(0)
+        val pending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        for (p in targets) pending.add(p.deviceId)
+        val pool = try {
+            java.util.concurrent.Executors.newFixedThreadPool(24)
+        } catch (e: Exception) {
+            discovering = false
+            return 0
+        }
+        for (host in hosts) {
+            pool.execute {
+                try {
+                    if (pending.isEmpty() || server == null && !outgoingOnly) return@execute
+                    if (!LanScan.portOpen(host, port)) return@execute
+                    for (peer in targets) {
+                        if (!pending.contains(peer.deviceId)) continue
+                        if (conns.containsKey(peer.deviceId)) {
+                            pending.remove(peer.deviceId)
+                            continue
+                        }
+                        val ok = try { connectSession(ctx, peer, host) } catch (e: Exception) { false }
+                        if (ok) {
+                            pending.remove(peer.deviceId)
+                            found.incrementAndGet()
+                            NetStore.updatePeer(ctx, peer.deviceId) {
+                                it.copy(host = host, online = true)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    // один адрес не ответил — не повод останавливать обход
+                }
+            }
+        }
+        pool.shutdown()
+        try { pool.awaitTermination(20, TimeUnit.SECONDS) } catch (e: Exception) { }
+        discovering = false
+        if (found.get() > 0) broadcast(ctx)
+        return found.get()
     }
 
     /** Когда следующий раз пробовать это устройство. */
@@ -750,20 +854,33 @@ object NetHub {
         attemptAt[deviceId] = System.currentTimeMillis() + next
     }
 
-    /** Исходящее соединение с уже подключённым устройством. */
-    private fun connectSession(c: Context, peer: NetStore.Peer): Boolean {
+    /**
+     * Исходящее соединение с уже подключённым устройством.
+     *
+     * [hostOverride] — адрес для поиска: после смены IP сохранённый адрес
+     * молчит, и мы пробуем найденный обходом подсети.
+     */
+    private fun connectSession(
+        c: Context,
+        peer: NetStore.Peer,
+        hostOverride: String? = null
+    ): Boolean {
         NetStore.privateKey(c) ?: return false
         NetCrypto.publicFromText(peer.publicKey) ?: return false
         val pairKey = NetCrypto.unhex(peer.pairKey) ?: return false
+        val host = hostOverride ?: peer.host
+        if (host.isBlank()) return false
         // общий секрет нужен только при сопряжении; для сессии используем ключ пары
         val socket = try {
             Socket().apply {
                 soTimeout = HEARTBEAT_MS.toInt() * 2
                 tcpNoDelay = true
-                connect(InetSocketAddress(peer.host, peer.port), 6000)
+                connect(InetSocketAddress(host, peer.port), 6000)
             }
         } catch (e: Exception) {
-            NetStore.updatePeer(c, peer.deviceId) { it.copy(online = false) }
+            if (hostOverride == null) {
+                NetStore.updatePeer(c, peer.deviceId) { it.copy(online = false) }
+            }
             return false
         }
         val conn = Conn(socket, incoming = false)
@@ -805,9 +922,12 @@ object NetHub {
         backoff[id] = RECONNECT_MIN_MS
         val ctx = appCtx ?: return
         NetStore.updatePeer(ctx, id) {
+            // Адрес мог измениться (роутер выдал другой IP) — запоминаем
+            // фактический, чтобы следующее переподключение шло сразу в цель.
+            val actual = conn.host()
             it.copy(
                 online = true, lastSeen = System.currentTimeMillis(),
-                host = if (it.host.isBlank()) conn.host() else it.host
+                host = if (actual.isBlank()) it.host else actual
             )
         }
         broadcast(ctx)
@@ -1445,5 +1565,7 @@ object NetHub {
         • «передай голосовое второму джарвису» — 5 секунд записи
         • «отключи сеть джарвисов»
         Просьбы-действия (сигнал, фонарик) можно запретить в настройках сети.
+        Сопрягать нужно один раз: дальше устройства находят друг друга сами,
+        даже если роутер выдал другие адреса после перезагрузки.
     """.trimIndent()
 }

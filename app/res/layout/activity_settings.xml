@@ -263,6 +263,34 @@
             android:textColor="@color/text_dim"
             android:textSize="11sp" />
 
+        <!-- Насколько охотно Джарвис тратит заряд, чтобы услышать имя -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/sensitivity_title"
+            android:textColor="@color/cyan"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <Spinner
+            android:id="@+id/spSensitivity"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_input"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp" />
+
+        <TextView
+            android:id="@+id/tvSensitivityDesc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/sensitivity_desc"
+            android:textColor="@color/text_dim"
+            android:textSize="11sp" />
+
         <!-- Шумоподавление -->
         <LinearLayout
             android:layout_width="match_parent"
