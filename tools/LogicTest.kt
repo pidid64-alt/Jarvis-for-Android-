@@ -1278,6 +1278,46 @@ fun main() {
     check("ёмкость версии 10", 274, QrCode.dataCapacity(10, QrCode.Ecc.L))
     check("версия для 100 байт", 5, QrCode.versionFor(100, QrCode.Ecc.L))
 
+    println("== Камера: что считать командой ==")
+    check("посмотри вокруг", true, VisionPrompt.isCamera("посмотри вокруг"))
+    check("что ты видишь", true, VisionPrompt.isCamera("что ты видишь"))
+    check("что передо мной", true, VisionPrompt.isCamera("что передо мной"))
+    check("глянь сюда", true, VisionPrompt.isCamera("глянь сюда"))
+    check("что это за цветок", true, VisionPrompt.isCamera("что это за цветок"))
+    check("сколько пальцев", true, VisionPrompt.isCamera("сколько пальцев"))
+    check("какого цвета машина", true, VisionPrompt.isCamera("какого цвета машина"))
+    check("через камеру", true, VisionPrompt.isCamera("посмотри через камеру"))
+    check("экран важнее камеры", false, VisionPrompt.isCamera("посмотри на экран"))
+    check("что видно на экране — про экран", false,
+        VisionPrompt.isCamera("что видно на экране, посмотри вокруг"))
+    check("камера + экран — камера", true,
+        VisionPrompt.isCamera("посмотри камерой что на экране написано"))
+    check("включи музыку — не камера", false, VisionPrompt.isCamera("включи музыку"))
+    check("погода — не камера", false, VisionPrompt.isCamera("какая погода"))
+    check("пусто — не камера", false, VisionPrompt.isCamera(""))
+    check("режим: что это", VisionPrompt.Mode.SHORT, VisionPrompt.cameraMode("что это"))
+    check("режим: опиши подробно", VisionPrompt.Mode.DETAILED,
+        VisionPrompt.cameraMode("опиши подробно что видно"))
+    check("режим: просто посмотреть", VisionPrompt.Mode.FULL,
+        VisionPrompt.cameraMode("посмотри вокруг"))
+    check("инструкция камеры упоминает кадр", true,
+        VisionPrompt.system(VisionPrompt.Mode.FULL, VisionPrompt.Source.CAMERA).contains("камер"))
+    check("инструкция экрана не про камеру", false,
+        VisionPrompt.system(VisionPrompt.Mode.FULL).contains("камер"))
+    check("вопрос камеры", true,
+        VisionPrompt.question(VisionPrompt.Mode.FULL, "", VisionPrompt.Source.CAMERA)
+            .contains("кадр"))
+    check("вопрос экрана", true,
+        VisionPrompt.question(VisionPrompt.Mode.FULL).contains("экран"))
+    check("заголовок камеры", "JARVIS CAMERA · Краткий ответ",
+        VisionPrompt.header(VisionPrompt.Mode.SHORT, VisionPrompt.Source.CAMERA))
+    check("заголовок экрана", "JARVIS SCREEN ANALYSIS · Краткий ответ",
+        VisionPrompt.header(VisionPrompt.Mode.SHORT))
+    check("режим «посмотри на экран» — полный разбор", VisionPrompt.Mode.FULL,
+        VisionPrompt.modeOf("посмотри на экран"))
+    check("режим «прочитай что написано на экране»", VisionPrompt.Mode.FULL,
+        VisionPrompt.modeOf("прочитай что написано на экране"))
+
     println("== Анализ экрана: режимы и подготовка снимка ==")
     check("скажи ответ", VisionPrompt.Mode.SHORT, VisionPrompt.modeOf("скажи ответ"))
     check("что мне ответить", VisionPrompt.Mode.REPLY, VisionPrompt.modeOf("что мне ответить"))

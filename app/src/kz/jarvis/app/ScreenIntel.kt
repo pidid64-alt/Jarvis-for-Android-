@@ -47,7 +47,8 @@ object ScreenIntel {
             .putExtra(EXTRA_MODE, mode.name)
             .putExtra(EXTRA_QUESTION, userSaid)
         return CommandEngine.Outcome(
-            "Нужно разрешение на снимок экрана, сэр. Подтвердите системный запрос.",
+            "Нужно разрешение на снимок экрана, сэр: Android спрашивает его каждый раз " +
+                "после перезапуска. Подтвердите системный запрос — и я прочитаю экран.",
             launch = i
         )
     }
@@ -75,8 +76,14 @@ object ScreenIntel {
         }
         service.capture { jpeg ->
             if (jpeg == null || jpeg.isEmpty()) {
-                val msg = lastError ?: "Не удалось получить снимок экрана, сэр."
-                cb(msg)
+                // Разрешение MediaProjection живёт до конца сессии: после сна,
+                // перезагрузки или отзыва оно мертво. Раньше мы просто повторяли
+                // старую ошибку — теперь закрываем службу, чтобы следующая
+                // команда снова показала системный запрос, и говорим об этом.
+                ScreenCaptureService.stop(c)
+                lastError = "Разрешение на снимок экрана истекло. Скажите ещё раз — " +
+                    "система покажет запрос, и я прочитаю экран."
+                cb(lastError!!)
                 return@capture
             }
             Thread {
@@ -90,13 +97,24 @@ object ScreenIntel {
         }
     }
 
+    /** Источник кадра в панели результата: экран или камера. */
+    const val EXTRA_SOURCE = "vision_source"
+
     /** Панель результата: остаётся на экране и после озвучки. */
-    fun openPanel(c: Context, mode: VisionPrompt.Mode, question: String, answer: String) {
+    fun openPanel(
+        c: Context,
+        mode: VisionPrompt.Mode,
+        question: String,
+        answer: String,
+        source: VisionPrompt.Source = VisionPrompt.Source.SCREEN
+    ) {
+        if (answer.isBlank() || answer.startsWith("Ошибка")) return
         val i = Intent(c, ScreenAnalysisActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(EXTRA_MODE, mode.name)
             .putExtra(EXTRA_QUESTION, question)
             .putExtra(EXTRA_ANSWER, answer)
+            .putExtra(EXTRA_SOURCE, source.name)
         try {
             c.startActivity(i)
         } catch (e: Exception) {
@@ -128,7 +146,11 @@ object ScreenIntel {
         • «объясни полностью» — подробный разбор
         • «что мне ответить» — готовый текст ответа в переписке
         • «проанализируй экран полностью» — что открыто и что можно сделать
-        Разрешение на снимок спрашивает сама система Android; отправку снимков
-        в ИИ можно выключить в настройках.
+        Камера:
+        • «посмотри вокруг», «что ты видишь», «что это за цветок» — один кадр
+        • «опиши подробно, что передо мной»
+        • «не смотри камерой» / «смотри камерой» — выключить и вернуть
+        Разрешение на снимок экрана спрашивает сама система Android (после
+        перезапуска — заново); отправку изображений в ИИ можно выключить в настройках.
     """.trimIndent()
 }
