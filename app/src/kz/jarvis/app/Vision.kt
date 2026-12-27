@@ -21,14 +21,21 @@ object Vision {
      * Синхронный анализ (вызывать из фонового потока).
      * Возвращает готовый текст ответа или человеческое описание ошибки.
      */
-    fun analyze(c: Context, mode: VisionPrompt.Mode, jpeg: ByteArray, userSaid: String): String {
-        if (jpeg.isEmpty()) return "Снимок экрана не получился, сэр."
+    fun analyze(
+        c: Context,
+        mode: VisionPrompt.Mode,
+        jpeg: ByteArray,
+        userSaid: String,
+        source: VisionPrompt.Source = VisionPrompt.Source.SCREEN
+    ): String {
+        val what = if (source == VisionPrompt.Source.CAMERA) "Кадр с камеры" else "Снимок экрана"
+        if (jpeg.isEmpty()) return "$what не получился, сэр."
         if (jpeg.size > VisionPrompt.MAX_IMAGE_BYTES) {
-            return "Снимок получился слишком большим (${jpeg.size / 1024} КБ) — уменьшите масштаб экрана."
+            return "$what слишком большой (${jpeg.size / 1024} КБ) — попробуйте ещё раз."
         }
         if (!externalAllowed(c)) {
-            return "Отправка снимков внешнему ИИ выключена, сэр. Включите её в настройках — " +
-                "без неё я не смогу прочитать экран."
+            return "Отправка изображений внешнему ИИ выключена, сэр. Включите её в настройках — " +
+                "без неё я не смогу посмотреть."
         }
         if (!Llm.ready(c)) return Llm.missingKeyText(c)
 
@@ -37,8 +44,8 @@ object Vision {
         val model = Prefs.model(c, p)
         val base = Prefs.baseUrl(c, p)
         val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
-        val system = VisionPrompt.system(mode)
-        val question = VisionPrompt.question(mode, userSaid)
+        val system = VisionPrompt.system(mode, source)
+        val question = VisionPrompt.question(mode, userSaid, source)
 
         return try {
             when (p.api) {

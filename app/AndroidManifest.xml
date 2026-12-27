@@ -2,10 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="26"
-    android:versionName="3.1.4">
+    android:versionCode="27"
+    android:versionName="3.1.5">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Камера: один кадр по команде «посмотри вокруг», только из видимого окна -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- поиск и подключение к публичным сетям Wi‑Fi без пароля -->
@@ -132,6 +135,14 @@
             android:name=".ScreenAnalysisActivity"
             android:exported="false"
             android:label="JARVIS Screen Analysis" />
+
+        <!-- Один кадр с камеры по команде: окно прозрачное, без интерфейса -->
+        <activity
+            android:name=".CameraActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
 
         <!-- Фоновое ожидание слова «Джарвис».
              stopWithTask=false — служба живёт, даже когда приложение смахнули. -->

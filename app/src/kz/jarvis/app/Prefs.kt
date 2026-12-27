@@ -79,6 +79,7 @@ object Prefs {
     // анализ экрана
     private const val K_SCREEN_SEND = "screen_send_image"
     private const val K_SCREEN_LAST_MODE = "screen_last_mode"
+    private const val K_CAMERA_LOOK = "camera_look"
 
     // сеть Джарвисов
     private const val K_NET_ENABLED = "net_enabled"
@@ -459,6 +460,13 @@ object Prefs {
     // --------------------------------------------------------- анализ экрана
 
     /** Разрешено ли отправлять снимок экрана внешнему ИИ (по умолчанию — да). */
+
+    /** Разрешено ли Джарвису смотреть камерой по команде (один кадр). */
+    fun cameraLook(c: Context): Boolean = sp(c).getBoolean(K_CAMERA_LOOK, true)
+
+    fun setCameraLook(c: Context, v: Boolean) =
+        sp(c).edit().putBoolean(K_CAMERA_LOOK, v).apply()
+
     fun screenSendImage(c: Context): Boolean = sp(c).getBoolean(K_SCREEN_SEND, true)
     fun setScreenSendImage(c: Context, v: Boolean) =
         sp(c).edit().putBoolean(K_SCREEN_SEND, v).apply()

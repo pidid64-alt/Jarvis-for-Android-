@@ -21,6 +21,7 @@ class ScreenAnalysisActivity : Activity() {
     private lateinit var tvContext: TextView
     private var tts: TtsController? = null
     private var mode = VisionPrompt.Mode.SHORT
+    private var source = VisionPrompt.Source.SCREEN
     private var question = ""
     private var answer = ""
     private var busy = false
@@ -28,7 +29,14 @@ class ScreenAnalysisActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_page)
-        findViewById<TextView>(R.id.tvTitle).text = "JARVIS SCREEN ANALYSIS"
+        source = try {
+            VisionPrompt.Source.valueOf(
+                intent.getStringExtra(ScreenIntel.EXTRA_SOURCE)
+                    ?: VisionPrompt.Source.SCREEN.name
+            )
+        } catch (e: Exception) {
+            VisionPrompt.Source.SCREEN
+        }
         tvState = findViewById(R.id.tvState)
         page = findViewById(R.id.page)
         findViewById<android.widget.ImageView>(R.id.btnBack).setOnClickListener { finish() }
@@ -40,6 +48,7 @@ class ScreenAnalysisActivity : Activity() {
         } catch (e: Exception) {
             VisionPrompt.Mode.SHORT
         }
+        findViewById<TextView>(R.id.tvTitle).text = VisionPrompt.header(mode, source)
         question = intent.getStringExtra(ScreenIntel.EXTRA_QUESTION).orEmpty()
         answer = intent.getStringExtra(ScreenIntel.EXTRA_ANSWER).orEmpty()
         if (answer.isBlank()) answer = "Ответа пока нет, сэр."
@@ -70,7 +79,7 @@ class ScreenAnalysisActivity : Activity() {
         }
 
         val head = Ui.card(this)
-        head.addView(Ui.title(this, VisionPrompt.header(mode)))
+        head.addView(Ui.title(this, VisionPrompt.header(mode, source)))
         tvContext = Ui.dim(
             this,
             if (question.isBlank()) "Контекст: снимок экрана по вашей команде"
