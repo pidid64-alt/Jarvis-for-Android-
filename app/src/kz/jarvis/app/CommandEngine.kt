@@ -194,6 +194,7 @@ object CommandEngine {
         sms(ctx, s)?.let { return it }
         SystemCommands.share(ctx, s)?.let { return it }
         callExtras(ctx, s)?.let { return it }
+        waCall(ctx, s)?.let { return it }
         call(ctx, s)?.let { return it }
         SystemCommands.callLog(ctx, s)?.let { return it }
 
@@ -381,7 +382,9 @@ object CommandEngine {
             • «включи автоответ» — сам отвечу в WhatsApp/Telegram; «добавь правило: никогда не отвечай маме»
             • «что сегодня по плану», «что у меня завтра», «добавь встречу завтра в 15:00» — секретарь
             • «позвони маме со второй сим», «какие пропущенные звонки», «заверши звонок»
+            • «позвони по ватсапу Айгуль», «видеозвонок в ватсап маме»
             • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
+            • «на втором телефоне включи фонарик», «по сети будильник на 7:30»
             • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
             • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
             • «скажи ответ», «объясни полностью», «что мне ответить» — анализ экрана
@@ -2062,6 +2065,9 @@ object CommandEngine {
             )
         }
 
+        // полное управление по сети: «на втором телефоне включи фонарик»
+        remoteCommand(ctx, s)?.let { return it }
+
         // запрос состояния другого Джарвиса
         val ask = Regex(
             "^(?:спроси|узнай|поинтересуйся)\\s+(?:у\\s+)?(.+?)\\s+джарвис[а-я]*\\s*[,:]?\\s*(.*)$"
@@ -2328,6 +2334,121 @@ object CommandEngine {
             .find(s)?.let { m ->
                 return SmartCall.dialByName(ctx, m.groupValues[1].trim(), sim)
             }
+        return null
+    }
+
+    // ------------------------------------------------- звонки через WhatsApp
+
+    /**
+     * «Позвони по ватсапу маме», «видеозвонок в ватсап Айгуль».
+     *
+     * API звонков у WhatsApp нет, поэтому открываем чат с контактом, а кнопку
+     * «Звонок»/«Видеозвонок» жмёт служба спец. возможностей ([WaCall]).
+     */
+    private fun waCall(ctx: Context, s: String): Outcome? {
+        if (!WaCall.isCommand(s)) return null
+        val video = WaCall.video(s)
+        val who = WaCall.contactOf(s)
+            ?: return Outcome("Кому звонить в WhatsApp, сэр? Скажите «позвони по ватсапу Айгуль».")
+        if (!hasContacts(ctx)) return contactsNeeded(ctx)
+
+        // имя или прямой номер
+        val digits = CallMatch.digits(who)
+        val number = if (digits.length >= 5 && digits.length >= who.length - 2) {
+            who
+        } else {
+            val found = SmartCall.search(ctx, who)
+            if (found.isEmpty()) {
+                return Outcome(
+                    "Контакт «$who» не найден, сэр. Скажите «позвони в ватсап +7 701 …» — " +
+                        "так номер возьму напрямую."
+                )
+            }
+            if (found.size > 1) {
+                return Outcome(
+                    "По запросу «$who» несколько контактов, сэр: " +
+                        found.take(4).joinToString(", ") { it.name } +
+                        ". Уточните имя — и я позвоню."
+                )
+            }
+            found[0].number
+        }
+        val wa = ChatMedia.phoneForWa(number)
+            ?: return Outcome("Не разобрал номер «$number» для WhatsApp, сэр (нужен код страны).")
+        val pkg = installedWa(ctx)
+            ?: return Outcome(
+                "WhatsApp не установлен, сэр. Звонок через него возможен только с WhatsApp.",
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$wa")).withTask(ctx)
+            )
+        val auto = AutoSend.enabled(ctx)
+        if (auto) WaCall.arm(pkg, video)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(WaCall.chatUri(wa))).apply {
+            setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val resolved = try { intent.resolveActivity(ctx.packageManager) } catch (e: Exception) { null }
+        val target = if (resolved != null) intent
+        else Intent(Intent.ACTION_VIEW, Uri.parse(WaCall.chatLink(wa))).withTask(ctx)
+
+        val name = who.replaceFirstChar { it.uppercase() }
+        return Outcome(
+            WaCall.speech(name, number, video, auto),
+            target,
+            endDialog = true,
+            async = if (auto) {
+                { _, cb ->
+                    Thread.sleep(9_000)
+                    val hit = WaCall.clicked
+                    WaCall.stop()
+                    cb(
+                        if (hit) "Звонок в WhatsApp начат, сэр."
+                        else WaCall.notFoundSpeech(video)
+                    )
+                }
+            } else null
+        )
+    }
+
+    // ---------------------------------------------- полное управление по сети
+
+    /**
+     * «На втором телефоне включи фонарик», «выполни на кухонном джарвисе
+     * будильник на 7:30». Команда уходит целиком и выполняется на том
+     * устройстве обычным движком — если там разрешено полное управление.
+     */
+    private fun remoteCommand(ctx: Context, s: String): Outcome? {
+        if (NetStore.peers(ctx).isEmpty()) return null
+        val patterns = listOf(
+            Regex("^(?:выполни|сделай|запусти)\\s+на\\s+(.+?)\\s+(.+)$"),
+            Regex("^на\\s+(.+?)\\s*[:,-]\\s*(.+)$"),
+            Regex("^на\\s+(.+?)\\s+(включи|выключи|открой|запусти|поставь|скажи|позвони|напиши|покажи)\\s*(.*)$")
+        )
+        for (re in patterns) {
+            val m = re.find(s) ?: continue
+            val target = NetHub.resolveTarget(ctx, m.groupValues[1]) ?: continue
+            val command = if (re.pattern.contains("включи|выключи")) {
+                (m.groupValues[3] + " " + m.groupValues[4]).trim()
+            } else {
+                m.groupValues[2].trim()
+            }
+            if (command.length < 3) continue
+            return Outcome(
+                "Передаю «${target.name}»: $command",
+                endDialog = true,
+                async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, command)) }
+            )
+        }
+        // «по сети …» — на последнее устройство, с которым была связь
+        Regex("^по\\s+сети\\s+(.+)$").find(s)?.let { m ->
+            val command = m.groupValues[1].trim()
+            val target = NetHub.lastIncomingPeer(ctx) ?: NetHub.resolveTarget(ctx, "")
+                ?: return null
+            return Outcome(
+                "Передаю «${target.name}»: $command",
+                endDialog = true,
+                async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, command)) }
+            )
+        }
         return null
     }
 

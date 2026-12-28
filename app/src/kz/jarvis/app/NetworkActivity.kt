@@ -123,13 +123,50 @@ class NetworkActivity : Activity() {
         val text = NetHub.inviteText(this)
         node.addView(Ui.body(this, "Код подключения: ${invite?.code ?: NetStore.pairCode(this)}"))
         node.addView(Ui.dim(this, if (invite == null) {
-            "Не вижу локальный адрес — проверьте, что телефон в Wi-Fi."
+            "Не вижу адрес — проверьте, что телефон в сети (или включите глобальное подключение)."
         } else {
-            "Адрес: ${invite.host}:${invite.port} · код живёт 10 минут"
+            "Адрес: ${invite.host}:${invite.port} · код живёт 10 минут" +
+                if (Prefs.netGlobal(this)) " · внешний" else ""
         }))
-        node.addView(Ui.dim(this, "Соединение только внутри локальной сети. " +
-            "Все сообщения шифруются, из интернета устройство недоступно."))
+        node.addView(Ui.dim(this, if (Prefs.netGlobal(this)) {
+            "Глобальное подключение: в приглашении внешний адрес. Нужен проброс порта " +
+                "или «белый» IP — иначе снаружи не достучаться. Шифрование то же: AES-256-GCM."
+        } else {
+            "Соединение внутри локальной сети. Все сообщения шифруются. " +
+                "Чтобы подключаться из интернета — включите «Глобальное подключение»."
+        }))
         node.addView(Ui.dim(this, NetHub.connectionHint(this)))
+
+        val globalRow = Ui.buttonRow(this)
+        val globalBtn = Ui.button(
+            this,
+            if (Prefs.netGlobal(this)) "Глобально: вкл ✓" else "Глобально: выкл"
+        )
+        globalBtn.setOnClickListener {
+            Prefs.setNetGlobal(this, !Prefs.netGlobal(this))
+            if (Prefs.netGlobal(this)) {
+                Ui.toast(this, "Включаю: узнаю внешний адрес…")
+                Thread {
+                    NetGlobal.refresh(this, force = true)
+                    runOnUiThread { build() }
+                }.start()
+            } else {
+                build()
+            }
+        }
+        val addrBtn = Ui.button(this, "Мой адрес из интернета")
+        addrBtn.setOnClickListener {
+            Ui.toast(this, "Спрашиваю внешний адрес…")
+            Thread {
+                val ip = NetGlobal.refresh(this, force = true)
+                val text = if (ip.isBlank()) "Внешний адрес узнать не удалось — проверьте интернет."
+                else "$ip:${Prefs.netPort(this)} · ${NetGlobal.explain(this)}"
+                runOnUiThread { Ui.toast(this, text) }
+            }.start()
+        }
+        globalRow.addView(globalBtn)
+        globalRow.addView(addrBtn)
+        node.addView(globalRow)
 
         if (text != null) {
             val qr = QrView(this)

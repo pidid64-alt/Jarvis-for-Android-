@@ -37,6 +37,7 @@ class AutoSendService : AccessibilityService() {
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
         try {
+            if (WaCall.waiting() && pkg == WaCall.targetPkg) tryClickWaCall()
             if (AutoSend.active() && pkg == AutoSend.targetPkg()) tryClickSend()
             if (Prefs.screenWatch(this) && pkg != packageName) maybeDiscussScreen()
         } catch (e: Throwable) {
@@ -95,6 +96,44 @@ class AutoSendService : AccessibilityService() {
         }
         walk(node)
         return out.toString()
+    }
+
+    /**
+     * Звонок в WhatsApp: ищет кнопку «Звонок» / «Видеозвонок» в открытом чате
+     * и жмёт её. Подписи кнопок живут в [WaCall.matchesButton] — там же
+     * отсекается «видео» для аудиозвонка и наоборот.
+     */
+    private fun tryClickWaCall() {
+        val root = rootInActiveWindow ?: return
+        val video = WaCall.wantVideo
+        var found: AccessibilityNodeInfo? = null
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (found != null || depth > 30) return
+            val desc = try { n.contentDescription?.toString() } catch (e: Throwable) { null }
+            val text = try { n.text?.toString() } catch (e: Throwable) { null }
+            if (WaCall.matchesButton(desc, video) || WaCall.matchesButton(text, video)) {
+                found = n
+                return
+            }
+            val count = try { n.childCount } catch (e: Throwable) { 0 }
+            for (i in 0 until count) {
+                val ch = try { n.getChild(i) } catch (e: Throwable) { null } ?: continue
+                walk(ch, depth + 1)
+            }
+        }
+        walk(root, 0)
+        var node = found
+        var depth = 0
+        while (node != null && depth < 5) {
+            if (try { node.isClickable } catch (e: Throwable) { false }) {
+                if (try { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (e: Throwable) { false }) {
+                    WaCall.markClicked()
+                }
+                return
+            }
+            node = try { node.parent } catch (e: Throwable) { null }
+            depth++
+        }
     }
 
     /** Ищет кнопку отправки и жмёт её, если текст уже вставлен в поле ввода. */
