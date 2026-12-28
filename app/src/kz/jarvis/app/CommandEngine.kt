@@ -2060,6 +2060,15 @@ object CommandEngine {
                         "и подключите второй телефон."
                 )
             if (body.length < 1) return Outcome("Что именно передать, сэр?")
+            // «скажи второму джарвису поставь громкость на максимум» — не записка,
+            // а команда: выполнится там и ответит словами
+            if (NetProtocol.looksLikeCommand(body)) {
+                return Outcome(
+                    "Передаю «${target.name}»: $body",
+                    endDialog = true,
+                    async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, body)) }
+                )
+            }
             return Outcome(
                 "Передаю «${target.name}»…",
                 async = { c, cb -> cb(NetHub.sendText(c, target.deviceId, body)) }
@@ -2482,6 +2491,21 @@ object CommandEngine {
                 async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, command)) }
             )
         }
+        // «второму джарвису громкость на максимум» — без «на» и без запятой
+        Regex("^(.+?)\\s+джарвис[а-я]*\\s*[,:]?\\s*(.+)$").find(s)?.let { m ->
+            val body = m.groupValues[2].trim()
+            if (body.length >= 3 && NetProtocol.looksLikeCommand(body)) {
+                val target = NetHub.resolveTarget(ctx, m.groupValues[1])
+                if (target != null) {
+                    return Outcome(
+                        "Передаю «${target.name}»: $body",
+                        endDialog = true,
+                        async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, body)) }
+                    )
+                }
+            }
+        }
+
         // «по сети …» — на последнее устройство, с которым была связь
         Regex("^по\\s+сети\\s+(.+)$").find(s)?.let { m ->
             val command = m.groupValues[1].trim()

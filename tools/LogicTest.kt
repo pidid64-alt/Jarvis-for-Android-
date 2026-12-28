@@ -1606,6 +1606,23 @@ fun main() {
     check("уточнение снято", false, WaCall.hasChoice())
     check("после снятия видео сброшено", false, WaCall.choiceWasVideo())
 
+    println("== Сеть: где команда другому телефону, а где просто записка ==")
+    check("«поставь громкость на максимум» — команда", true,
+        NetProtocol.looksLikeCommand("поставь громкость на максимум"))
+    check("«громкость на максимум» — команда", true,
+        NetProtocol.looksLikeCommand("громкость на максимум"))
+    check("«включи фонарик» — команда", true, NetProtocol.looksLikeCommand("включи фонарик"))
+    check("«поставь будильник на 7:30» — команда", true,
+        NetProtocol.looksLikeCommand("поставь будильник на 7:30"))
+    check("«что я скоро буду» — сообщение", false,
+        NetProtocol.looksLikeCommand("что я скоро буду"))
+    check("«чтобы я не забыл» — сообщение", false,
+        NetProtocol.looksLikeCommand("чтобы я не забыл"))
+    check("«я задержусь» — сообщение", false, NetProtocol.looksLikeCommand("я задержусь"))
+    check("пустое — не команда", false, NetProtocol.looksLikeCommand("   "))
+    check("«второй» в адресе — второй телефон", 1, CallMatch.ordinal("втором джарвисе"))
+    check("«на втором телефоне» — второй", 1, CallMatch.ordinal("на втором телефоне"))
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)
