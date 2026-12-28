@@ -150,7 +150,7 @@ class FareActivity : Activity() {
         page.removeAllViews()
         page.addView(Ui.title(this, "Оплата проезда"))
         page.addView(
-            Ui.dim(this, "Шаги: геолокация → номер с валидатора → Avtobys, «Оплата по бортовому номеру»")
+            Ui.dim(this, "Геолокация → номер с валидатора → в Avtobys «Оплата» → «Номер»")
         )
         page.addView(Ui.space(this, 4))
 
@@ -177,8 +177,7 @@ class FareActivity : Activity() {
             Ui.hint(
                 this,
                 "Номер есть только в салоне — на валидаторе или наклейке с QR-кодом. " +
-                    "В Avtobys это раздел «Оплата по бортовому номеру». " +
-                    "Назвать номер можно и голосом: «оплати проезд 4 5 2 1 7»."
+                    "Назвать его можно и голосом: «оплати проезд 4 5 2 1 7»."
             )
         )
         page.addView(codeCard)
@@ -221,13 +220,18 @@ class FareActivity : Activity() {
         row2.addView(mapBtn)
         page.addView(row2)
 
-        page.addView(
+        val stepsCard = Ui.card(this)
+        stepsCard.addView(Ui.title(this, "Как оплатить в Avtobys"))
+        for (line in Fare.steps()) stepsCard.addView(Ui.body(this, line))
+        stepsCard.addView(Ui.hint(this, Fare.quickest()))
+        stepsCard.addView(Ui.hint(this, Fare.successHint()))
+        stepsCard.addView(
             Ui.hint(
                 this,
-                "Джарвис не подтверждает платёж сам: откройте Avtobys → «Оплата по бортовому " +
-                    "номеру» → вставьте номер и подтвердите. Так деньги не уйдут по ошибке."
+                "Джарвис платёж не подтверждает: деньги уходят только после вашего нажатия."
             )
         )
+        page.addView(stepsCard)
     }
 
     /**
@@ -324,10 +328,10 @@ class FareActivity : Activity() {
             )
             return
         }
-        setState("Номер ${Fare.grouped(value)} в буфере. Открываю оплату.")
+        setState("Номер ${Fare.grouped(value)} в буфере. Открываю Avtobys → «Оплата» → «Номер».")
         say(
             "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Скопировал и открываю оплату, сэр. " +
-                "Подтверждение платежа — за вами."
+                Fare.spokenNextStep()
         ) {
             // голос отвечает в своём потоке: экран и запуск — из главного
             ui { openPay() }

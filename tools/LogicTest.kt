@@ -1427,6 +1427,18 @@ fun main() {
         Update.cacheBust("https://example.kz/v.json", 42))
     check("пустая ссылка", "", Update.cacheBust("", 42))
 
+
+    println("== Оплата проезда: путь по экрану Avtobys ==")
+    check("три шага оплаты", 3, Fare.steps().size)
+    check("шаг про вкладку «Оплата»", true, Fare.steps()[0].contains("«Оплата»"))
+    check("шаг про кнопку «Номер»", true, Fare.steps()[1].contains("«Номер»"))
+    check("шаг про подтверждение человеком", true,
+        Fare.steps()[2].contains("Подтвердите платёж сами"))
+    check("быстрый путь — QR", true, Fare.quickest().contains("«QR»"))
+    check("признак успеха — активный билет", true, Fare.successHint().contains("Активный билет"))
+    check("что сказать после копирования", true,
+        Fare.spokenNextStep().contains("«Номер»") && Fare.spokenNextStep().contains("подтверждение за вами"))
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)
