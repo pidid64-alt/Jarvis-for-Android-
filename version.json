@@ -1,8 +1,8 @@
 {
-  "version": "3.4.2",
-  "name": "Джарвис 3.4.2",
-  "notes": "Слово «Джарвис» больше не съедается из фразы: «скажи второму джарвису поставь громкость на максимум» и «скажи второму поставь громкость на максимум» теперь уходят на второй телефон, а ответ подписан его именем.",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.2.apk",
+  "version": "3.4.3",
+  "name": "Джарвис 3.4.3",
+  "notes": "Второй телефон больше не повторяет команду, а выполняет её: «чтобы поставил громкость» теперь приказ. В «Сети Джарвисов» появилась кнопка «Проверить» с дословным ответом второго телефона и журнал обменов.",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.3.apk",
   "size": 2571166,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }
