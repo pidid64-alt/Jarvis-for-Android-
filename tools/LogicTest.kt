@@ -1412,6 +1412,21 @@ fun main() {
         CrashText.summary("java.lang.Error: boom\n\tat com.other.Thing.run(Thing.java:1)")
             ?.contains("com.other") ?: false)
 
+
+    println("== Обновления: обход кэша CDN ==")
+    check("raw без параметров",
+        "https://raw.githubusercontent.com/o/r/main/version.json?t=42",
+        Update.cacheBust("https://raw.githubusercontent.com/o/r/main/version.json", 42))
+    check("raw с параметрами",
+        "https://raw.githubusercontent.com/o/r/main/version.json?x=1&t=42",
+        Update.cacheBust("https://raw.githubusercontent.com/o/r/main/version.json?x=1", 42))
+    check("ссылка релиза не тронута",
+        "https://github.com/o/r/releases/download/3.1.8/Jarvis.apk",
+        Update.cacheBust("https://github.com/o/r/releases/download/3.1.8/Jarvis.apk", 42))
+    check("чужой адрес не тронут", "https://example.kz/v.json",
+        Update.cacheBust("https://example.kz/v.json", 42))
+    check("пустая ссылка", "", Update.cacheBust("", 42))
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)

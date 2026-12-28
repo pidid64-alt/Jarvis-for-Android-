@@ -1,8 +1,8 @@
 {
-  "version": "3.1.7",
-  "name": "Джарвис 3.1.7",
-  "notes": "Исправлено: экран оплаты больше не перезапускает приложение (обновление экрана из фонового потока камеры). Плюс журнал падений: причина показывается в переписке при следующем запуске.",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.1.7.apk",
+  "version": "3.1.8",
+  "name": "Джарвис 3.1.8",
+  "notes": "Исправлено: «Проверить сейчас» сразу после выпуска больше не отвечает «у вас свежая версия». Проверка спрашивает все источники (релизы, version.json через raw и через API GitHub) и берёт самую свежую версию; у raw-ссылок обходится пятиминутный кэш CDN.",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.1.8.apk",
   "size": 2542494,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }
