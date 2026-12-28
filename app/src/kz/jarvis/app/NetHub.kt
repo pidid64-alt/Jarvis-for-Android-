@@ -66,6 +66,20 @@ object NetHub {
     private val waiting = ConcurrentHashMap<String, Conn>()
     private val taskWaiters = ConcurrentHashMap<String, (String) -> Unit>()
     private val replay = NetProtocol.ReplayGuard(512)
+
+    /**
+     * Журнал последних обменов с сетью: что отправили, что пришло в ответ.
+     * Нужен, чтобы на экране «Сеть Джарвисов» было видно, доходит ли команда до
+     * второго телефона и что он отвечает — без догадок.
+     */
+    private val exchangeLog = java.util.Collections.synchronizedList(ArrayList<String>())
+
+    fun logExchange(line: String) {
+        exchangeLog.add(line)
+        while (exchangeLog.size > 8) exchangeLog.removeAt(0)
+    }
+
+    fun exchanges(): List<String> = synchronized(exchangeLog) { exchangeLog.toList() }
     private val approved = Collections.synchronizedSet(HashSet<String>())
     /** Когда в следующий раз пробовать переподключение к устройству. */
     private val attemptAt = ConcurrentHashMap<String, Long>()
@@ -498,6 +512,8 @@ object NetHub {
             // прерывание — просто возвращаем то, что успели получить
         }
         taskWaiters.remove(msg.id)
+        logExchange("я → ${peer.name}: вопрос «$task»")
+        logExchange("${peer.name} ← ${answer.take(120)}")
         return answer
     }
 
@@ -532,6 +548,8 @@ object NetHub {
             latch.await(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) { }
         taskWaiters.remove(msg.id)
+        logExchange("я → ${peer.name}: $command")
+        logExchange("${peer.name} ← ${answer.take(120)}")
         return answer
     }
 
@@ -1058,6 +1076,25 @@ object NetHub {
                     NetStore.StoredMessage(msg.from, peerName, text, msg.ts, true, msg.type.name)
                 )
                 NetStore.updatePeer(ctx, msg.from) { it.copy(lastSeen = msg.ts, online = true) }
+                // Бывает, что команда приходит как сообщение (так делали версии
+                // до 3.4.3): второй телефон только повторял текст и ничего не
+                // делал. Теперь приказ выполняем и отвечаем результатом.
+                if (Prefs.netFullControl(ctx) && NetProtocol.looksLikeCommand(text)) {
+                    val result = runRemoteCommand(ctx, text)
+                    logExchange("$peerName → приказ сообщением: $text")
+                    logExchange("$peerName ← ответ: $result")
+                    conn.send(
+                        NetProtocol.make(
+                            NetProtocol.Type.NOTIFICATION, me, msg.from,
+                            mapOf(
+                                NetProtocol.Field.TITLE to Prefs.netDeviceName(ctx),
+                                NetProtocol.Field.TEXT to result
+                            )
+                        )
+                    )
+                    broadcast(ctx)
+                    return
+                }
                 Notify.networkMessage(ctx, peerName, "$peerName: $text")
                 if (!BriefingParse.inQuiet(System.currentTimeMillis(), Prefs.quiet(ctx))) {
                     Speaker.once(ctx, NetProtocol.incomingSpeech(peerName, text))
@@ -1117,7 +1154,14 @@ object NetHub {
                     task == NetProtocol.Task.CMD ->
                         if (!Prefs.netFullControl(ctx))
                             "полное управление выключено на этом устройстве"
-                        else runRemoteCommand(ctx, msg.field(NetProtocol.Field.TEXT))
+                        else {
+                            val text = msg.field(NetProtocol.Field.TEXT)
+                            val result = runRemoteCommand(ctx, text)
+                            logExchange("$peerName → команда: $text")
+                            logExchange("$peerName ← ответ: $result")
+                            broadcast(ctx)
+                            result
+                        }
                     // сигнал и фонарик — действия, а не выдача состояния
                     NetProtocol.Task.isAction(task) ->
                         if (!Prefs.netAllowActions(ctx)) null else doAction(ctx, task, peerName)
@@ -1342,7 +1386,8 @@ object NetHub {
                         NetProtocol.Field.BATTERY to level.toString(),
                         NetProtocol.Field.CHARGING to if (charging) "1" else "0",
                         NetProtocol.Field.NAME to Prefs.netDeviceName(ctx),
-                        NetProtocol.Field.APP to "Android ${Build.VERSION.RELEASE}"
+                        NetProtocol.Field.APP to
+                            "Android ${Build.VERSION.RELEASE} · Джарвис ${Updater.localVersion(ctx)}"
                     )
                 )
             )

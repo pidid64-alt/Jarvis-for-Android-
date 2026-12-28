@@ -1638,6 +1638,18 @@ fun main() {
     check("два обращения в начале снимаются", "включи свет",
         WakeWords.removeFromText("Джарвис, джарвис, включи свет"))
 
+    println("== Сеть: «чтобы поставил» — приказ, а не записка ==")
+    check("«чтобы поставил громкость»", true,
+        NetProtocol.looksLikeCommand("чтобы поставил громкость на максимум"))
+    check("«чтобы ты поставил громкость»", true,
+        NetProtocol.looksLikeCommand("чтобы ты поставил громкость на максимум"))
+    check("«поставил громкость»", true, NetProtocol.looksLikeCommand("поставил громкость на максимум"))
+    check("«включил фонарик»", true, NetProtocol.looksLikeCommand("включил фонарик"))
+    check("«покажи погоду»", true, NetProtocol.looksLikeCommand("покажи погоду"))
+    check("«чтобы я не забыл» — записка", false, NetProtocol.looksLikeCommand("чтобы я не забыл"))
+    check("«что я задержусь» — записка", false, NetProtocol.looksLikeCommand("что я задержусь"))
+    check("«чтобы» без действия", false, NetProtocol.looksLikeCommand("чтобы"))
+
     println("== Сеть: адресат без слова «на» ==")
     check("«скажи второму поставь громкость»",
         "второму" to "поставь громкость на максимум",

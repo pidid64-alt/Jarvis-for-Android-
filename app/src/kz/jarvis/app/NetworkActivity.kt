@@ -114,6 +114,7 @@ class NetworkActivity : Activity() {
             page.addView(node)
             addConnectCard()
             addPeersAndMessages()
+            addProbe()
             page.addView(Ui.hint(this, NetHub.help()))
             refreshing = false
             return
@@ -211,6 +212,7 @@ class NetworkActivity : Activity() {
         addRequests()
         addConnectCard()
         addPeersAndMessages()
+        addProbe()
         page.addView(Ui.hint(this, NetHub.help()))
         refreshing = false
     }
@@ -300,6 +302,58 @@ class NetworkActivity : Activity() {
             setTextIsSelectable(true)
         }
         card.addView(result)
+        page.addView(card)
+    }
+
+    /**
+     * Проверка команд «в одну кнопку»: отправляет второму телефону безобидную
+     * «который час» и показывает его дословный ответ. Плюс журнал последних
+     * обменов — по нему видно, доходит ли команда и что там происходит, без
+     * догадок и переписки.
+     */
+    private fun addProbe() {
+        val peers = NetStore.peers(this)
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Проверка команд"))
+        card.addView(Ui.dim(this, "Отправляю второму телефону «который час» и показываю " +
+            "его ответ слово в слово. Если ответа нет — команда до него не доходит."))
+        if (peers.isEmpty()) {
+            card.addView(Ui.body(this, "Некому отправлять: сначала подключите второй телефон."))
+            page.addView(card)
+            return
+        }
+        val p = peers.first()
+        val result = TextView(this).apply {
+            setTextColor(getColor(R.color.text_main))
+            textSize = 13.5f
+            setPadding(0, Ui.dp(this@NetworkActivity, 8), 0, 0)
+        }
+        val b = Ui.button(this, "Проверить «${p.name}»", filled = true)
+        b.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        b.setOnClickListener {
+            b.isEnabled = false
+            b.text = "Жду ответ…"
+            result.text = "Отправил «который час» на «${p.name}»…"
+            Thread {
+                val answer = NetHub.askCommand(applicationContext, p.deviceId, "который час")
+                runOnUiThread {
+                    b.isEnabled = true
+                    b.text = "Проверить «${p.name}»"
+                    result.text = "«${p.name}» ответил: $answer"
+                }
+            }.start()
+        }
+        card.addView(b)
+        card.addView(result)
+
+        val log = NetHub.exchanges()
+        if (log.isNotEmpty()) {
+            card.addView(Ui.space(this, 4))
+            card.addView(Ui.dim(this, "Последние обмены (свежие снизу):"))
+            for (line in log) card.addView(Ui.dim(this, "• $line"))
+        }
         page.addView(card)
     }
 
