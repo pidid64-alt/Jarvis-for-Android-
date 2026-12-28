@@ -190,11 +190,13 @@ object CommandEngine {
         lists(ctx, s)?.let { return it }
 
         // ---------- связь ----------
+        // звонок — раньше сообщения: «позвони в ватсап маме» не должно
+        // превращаться в «кому и что написать»
+        waCall(ctx, s)?.let { return it }
         waSend(ctx, s)?.let { return it }
         sms(ctx, s)?.let { return it }
         SystemCommands.share(ctx, s)?.let { return it }
         callExtras(ctx, s)?.let { return it }
-        waCall(ctx, s)?.let { return it }
         call(ctx, s)?.let { return it }
         SystemCommands.callLog(ctx, s)?.let { return it }
 
@@ -2326,6 +2328,12 @@ object CommandEngine {
      * именами живёт в [SmartCall] — здесь только разбор фразы.
      */
     private fun call(ctx: Context, s: String): Outcome? {
+        // «позвони маме по видео» — обычный звонок видео не умеет, ведём в WhatsApp
+        if (WaCall.video(s) && Regex("позвони|набери|звони|созвонись|видеозвонок")
+                .containsMatchIn(s)
+        ) {
+            waCall(ctx, s)?.let { return it }
+        }
         val sim = CallMatch.simChoice(s)
         Regex("позвони (?:по )?(?:номеру\\s+)?([+\\d][\\d\\s()-]{5,})").find(s)?.let { m ->
             return SmartCall.dialNumber(ctx, m.groupValues[1].trim(), sim)
@@ -2525,6 +2533,9 @@ object CommandEngine {
      */
     private fun waSend(ctx: Context, s: String): Outcome? {
         if (!ChatMedia.isWaPhrase(s)) return null
+        // «позвони в ватсап маме», «видеозвонок в ватсап маме» — это звонок,
+        // а не сообщение: им занимается waCall
+        if (WaCall.isCommand(s)) return null
         val msg = ChatMedia.parseWa(s)
         if (msg == null) {
             return Outcome(

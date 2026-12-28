@@ -39,19 +39,34 @@ object WaCall {
         RegexOption.IGNORE_CASE
     )
 
-    /** Это вообще команда про звонок в WhatsApp? */
+    /**
+     * Это команда про звонок в WhatsApp?
+     *
+     * Два случая:
+     *  • есть слово WhatsApp — хватит «позвони» или «видеозвонок»;
+     *  • слова WhatsApp нет, но сказано «позвони … по видео» / «видеозвонок …»:
+     *    обычный телефонный звонок видео не умеет, поэтому ведём в WhatsApp.
+     */
     fun isCommand(raw: String): Boolean {
         val s = raw.lowercase(Locale.ROOT)
-        if (!WA_WORD.containsMatchIn(s)) return false
-        return CALL_WORD.containsMatchIn(s) || VIDEO_WORD.containsMatchIn(s)
+        val hasWa = WA_WORD.containsMatchIn(s)
+        val hasCall = CALL_WORD.containsMatchIn(s)
+        val hasVideo = VIDEO_WORD.containsMatchIn(s)
+        if (hasWa) return hasCall || hasVideo
+        return hasVideo && hasCall
     }
 
     /** Звонок видео или обычный (аудио)? */
     fun video(raw: String): Boolean = VIDEO_WORD.containsMatchIn(raw.lowercase(Locale.ROOT))
 
-    /** Кому звоним: имя или номер из фразы. null — не разобрали. */
+    /**
+     * Кому звоним: имя или номер из фразы. null — не разобрали.
+     *
+     * Регистр сохраняем: в контактах «Мама», а поиск по контактам сравнивает
+     * имена как есть (LIKE в SQLite не сворачивает кириллицу).
+     */
     fun contactOf(raw: String): String? {
-        var t = raw.lowercase(Locale.ROOT)
+        var t = raw
         t = WA_WORD.replace(t, " ")
         t = VIDEO_WORD.replace(t, " ")
         t = CALL_WORD.replace(t, " ")
