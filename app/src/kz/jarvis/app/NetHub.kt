@@ -192,6 +192,12 @@ object NetHub {
      * решался по факту, а не догадками.
      */
     fun connectionHint(c: Context): String {
+        if (Prefs.netGlobal(c)) {
+            val global = NetGlobal.cachedIp()
+            if (global.isNotBlank()) {
+                return "Интернет: $global:${Prefs.netPort(c)} (нужен проброс порта на роутере)"
+            }
+        }
         val net = network(c)
         val addrs = localAddresses()
         val wifi = addrs.firstOrNull {
@@ -211,7 +217,10 @@ object NetHub {
 
     /** Текст приглашения — его же кладём в QR-код. */
     fun invite(c: Context): Invite? {
-        val ip = localAddress() ?: return null
+        // «Глобальное подключение»: в приглашение попадает внешний адрес,
+        // чтобы второй телефон мог подключиться не из этой Wi-Fi сети.
+        val global = if (Prefs.netGlobal(c)) NetGlobal.refresh(c) else ""
+        val ip = if (global.isNotBlank()) global else localAddress() ?: return null
         return Invite(
             host = ip,
             port = Prefs.netPort(c),
@@ -490,6 +499,78 @@ object NetHub {
         }
         taskWaiters.remove(msg.id)
         return answer
+    }
+
+    /**
+     * Полное управление: отправляет ЛЮБУЮ команду другому Джарвису и ждёт
+     * ответ. Работает, если на том устройстве включено полное управление.
+     */
+    fun askCommand(c: Context, deviceId: String, command: String, timeoutMs: Long = 25_000L): String {
+        val ctx = c.applicationContext
+        val peer = NetStore.peer(ctx, deviceId) ?: return "Устройство не найдено в сети, сэр."
+        val msg = NetProtocol.make(
+            NetProtocol.Type.TASK_REQUEST, NetStore.deviceId(ctx), deviceId,
+            mapOf(
+                NetProtocol.Field.TASK to NetProtocol.Task.CMD,
+                NetProtocol.Field.TEXT to command.take(400),
+                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx)
+            )
+        )
+        val latch = CountDownLatch(1)
+        var answer = "«${peer.name}» не ответил вовремя, сэр."
+        taskWaiters[msg.id] = { result ->
+            answer = result
+            latch.countDown()
+        }
+        val conn = conns[deviceId]
+        if (conn == null || !conn.send(msg)) {
+            taskWaiters.remove(msg.id)
+            ensureReconnect(ctx)
+            return "«${peer.name}» сейчас не на связи, сэр."
+        }
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (e: InterruptedException) { }
+        taskWaiters.remove(msg.id)
+        return answer
+    }
+
+    /**
+     * Выполнить присланную команду на этом устройстве: обычный движок команд
+     * плюс эффекты (открыть окно, сказать вслух). Только при включённом
+     * полном управлении — проверка стоит в обработчике сообщения.
+     */
+    private fun runRemoteCommand(ctx: Context, text: String): String {
+        if (text.isBlank()) return "пустая команда"
+        val outcome = try {
+            CommandEngine.execute(ctx, text)
+        } catch (e: Throwable) {
+            null
+        } ?: return "Не понял команду «$text»."
+        if (outcome.launch != null) {
+            try {
+                val i = outcome.launch
+                if (i.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK == 0) {
+                    i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(i)
+            } catch (e: Throwable) {
+                // Android может не пустить окно из фона — команда всё равно выполнена
+            }
+        }
+        if (outcome.openApp) {
+            try {
+                ctx.startActivity(
+                    android.content.Intent(ctx, MainActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Throwable) { }
+        }
+        val reply = outcome.reply.ifBlank { "Готово." }
+        try {
+            if (Prefs.ttsOn(ctx)) Speaker.once(ctx, reply)
+        } catch (e: Throwable) { }
+        return reply
     }
 
     /** Голосовое сообщение: запись + отправка. Только из фонового потока. */
@@ -1032,6 +1113,11 @@ object NetHub {
             NetProtocol.Type.TASK_REQUEST -> {
                 val task = msg.field(NetProtocol.Field.TASK)
                 val reply = when {
+                    // любая команда от подключённого устройства: «полное управление»
+                    task == NetProtocol.Task.CMD ->
+                        if (!Prefs.netFullControl(ctx))
+                            "полное управление выключено на этом устройстве"
+                        else runRemoteCommand(ctx, msg.field(NetProtocol.Field.TEXT))
                     // сигнал и фонарик — действия, а не выдача состояния
                     NetProtocol.Task.isAction(task) ->
                         if (!Prefs.netAllowActions(ctx)) null else doAction(ctx, task, peerName)
@@ -1565,6 +1651,17 @@ object NetHub {
         • «передай голосовое второму джарвису» — 5 секунд записи
         • «отключи сеть джарвисов»
         Просьбы-действия (сигнал, фонарик) можно запретить в настройках сети.
+
+        Полное управление: при включённой галочке «Полное управление: любые
+        команды по сети» подключённый телефон может выполнять у вас любую
+        команду — «на втором телефоне включи фонарик», «по сети будильник на
+        7:30». Это настоящий удалённый доступ: включайте только доверенным
+        устройствам, подключённым по вашему коду.
+
+        Глобальное подключение: в приглашение попадает внешний адрес телефона,
+        чтобы подключаться из другой сети. Нужен проброс порта на роутере,
+        «белый» IP оператора или общий VPN — своего сервера-посредника у
+        Джарвиса нет, и это ограничение не обойти без него.
         Сопрягать нужно один раз: дальше устройства находят друг друга сами,
         даже если роутер выдал другие адреса после перезагрузки.
     """.trimIndent()

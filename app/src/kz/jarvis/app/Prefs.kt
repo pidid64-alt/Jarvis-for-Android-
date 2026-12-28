@@ -80,6 +80,8 @@ object Prefs {
     private const val K_SCREEN_SEND = "screen_send_image"
     private const val K_SCREEN_LAST_MODE = "screen_last_mode"
     private const val K_CAMERA_LOOK = "camera_look"
+    private const val K_NET_FULL = "net_full_control"
+    private const val K_NET_GLOBAL = "net_global"
     private const val K_FARE_AUTOFILL = "fare_autofill"
     private const val K_FARE_APP = "fare_app"
     private const val K_FARE_CODE = "fare_code"
@@ -532,6 +534,25 @@ object Prefs {
 
     /** TCP-порт узла сети. */
     fun netPort(c: Context): Int = sp(c).getInt(K_NET_PORT, 47811)
+
+    /**
+     * Полное управление по сети: подключённому устройству разрешено выполнять
+     * ЛЮБЫЕ команды (не только «заряд/фонарик/сигнал»). Включено по умолчанию:
+     * без этого сеть Джарвисов — только справочное табло.
+     */
+    fun netFullControl(c: Context): Boolean = sp(c).getBoolean(K_NET_FULL, true)
+
+    fun setNetFullControl(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_NET_FULL, on).apply()
+
+    /**
+     * Глобальное подключение: в приглашение попадает внешний адрес, а не
+     * локальный. Нужен проброс порта или «белый» IP — см. [NetGlobal.explain].
+     */
+    fun netGlobal(c: Context): Boolean = sp(c).getBoolean(K_NET_GLOBAL, false)
+
+    fun setNetGlobal(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_NET_GLOBAL, on).apply()
     fun setNetPort(c: Context, v: Int) = sp(c).edit().putInt(K_NET_PORT, v).apply()
 
     // ------------------------------------------------------------ обновления

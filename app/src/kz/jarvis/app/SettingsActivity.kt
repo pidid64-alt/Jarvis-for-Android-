@@ -1256,6 +1256,13 @@ class SettingsActivity : Activity() {
         net.addView(toggleRow("Разрешать просьбы: сигнал, фонарик", Prefs.netAllowActions(this)) { on ->
             Prefs.setNetAllowActions(this, on)
         })
+        net.addView(toggleRow("Полное управление: любые команды по сети", Prefs.netFullControl(this)) { on ->
+            Prefs.setNetFullControl(this, on)
+        })
+        net.addView(Ui.hint(this, "Полное управление позволяет подключённому телефону выполнять у вас " +
+            "ЛЮБЫЕ команды — не только «заряд» и «фонарик», а всё, что умеет Джарвис: " +
+            "звонки, сообщения, будильники. Работает только для устройств, которые вы " +
+            "сами подключили по коду. Выключите, если не доверяете второму телефону."))
         val saveNet = Ui.button(this, "Сохранить настройки сети", filled = true)
         saveNet.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT

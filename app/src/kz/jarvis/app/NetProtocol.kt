@@ -80,6 +80,10 @@ object NetProtocol {
         const val FLASH_ON = "flash_on"    // фонарик на втором устройстве
         const val FLASH_OFF = "flash_off"
 
+        /** Любая команда голосом: текст летит на другое устройство и там
+         *  выполняется обычным движком команд (нужно «полное управление»). */
+        const val CMD = "cmd"
+
         /** Просьбы-действия меняют состояние второго телефона, а не только читают. */
         fun isAction(task: String): Boolean =
             task == FIND || task == FLASH_ON || task == FLASH_OFF

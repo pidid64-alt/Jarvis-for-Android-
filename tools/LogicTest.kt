@@ -16,6 +16,7 @@ import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
 import kz.jarvis.app.Fare
 import kz.jarvis.app.FarePilot
+import kz.jarvis.app.WaCall
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1513,6 +1514,36 @@ fun main() {
     check("якорь «Bluetooth»", "Bluetooth", FarePilot.chipAnchor("Bluetooth"))
     check("якорь «NFC»", "NFC", FarePilot.chipAnchor("NFC"))
     check("не якорь", null, FarePilot.chipAnchor("Оплата"))
+
+
+    println("== WhatsApp: звонок голосом ==")
+    check("«позвони по ватсапу Айгуль» — команда", true,
+        WaCall.isCommand("позвони по ватсапу Айгуль"))
+    check("«позвони в вотсап маме» — команда", true, WaCall.isCommand("позвони в вотсап маме"))
+    check("«видеозвонок в ватсап маме» — команда", true,
+        WaCall.isCommand("видеозвонок в ватсап маме"))
+    check("«позвони маме» — НЕ про WhatsApp", false, WaCall.isCommand("позвони маме"))
+    check("«открой ватсап» — не звонок", false, WaCall.isCommand("открой ватсап"))
+    check("видео распознано", true, WaCall.video("позвони по видео в ватсап Айгуль"))
+    check("аудио — не видео", false, WaCall.video("позвони по ватсапу Айгуль"))
+    check("контакт: «позвони по ватсапу Айгуль»", "айгуль",
+        WaCall.contactOf("позвони по ватсапу Айгуль"))
+    check("контакт: «видеозвонок в ватсап маме»", "маме",
+        WaCall.contactOf("видеозвонок в ватсап маме"))
+    check("контакт: «позвони в ватсап +7 701 123 45 67» содержит цифры", true,
+        WaCall.contactOf("позвони в ватсап +7 701 123 45 67")?.contains("701") ?: false)
+    check("контакт не разобран", null, WaCall.contactOf("позвони по ватсапу"))
+    check("кнопка аудио найдена", true, WaCall.matchesButton("Звонок", false))
+    check("кнопка видео найдена", true, WaCall.matchesButton("Видеозвонок", true))
+    check("для аудио видео не годится", false, WaCall.matchesButton("Видеозвонок", false))
+    check("для видео аудио не годится", false, WaCall.matchesButton("Звонок", true))
+    check("подпись не та", false, WaCall.matchesButton("Отправить", false))
+    check("ссылка на чат", "whatsapp://send?phone=77011234567",
+        WaCall.chatUri("77011234567"))
+    check("веб-ссылка", "https://wa.me/77011234567", WaCall.chatLink("77011234567"))
+    check("речь про автозвонок", true, WaCall.speech("Маме", "+7701", false, true).contains("нажимаю"))
+    check("речь без спец. возможностей", true,
+        WaCall.speech("Маме", "+7701", true, false).contains("сами"))
 
     println("")
     println("пройдено: $passed, провалено: $failed")
