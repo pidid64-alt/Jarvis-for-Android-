@@ -1527,9 +1527,9 @@ fun main() {
     check("видео распознано", true, WaCall.video("позвони по видео в ватсап Айгуль"))
     check("аудио — не видео", false, WaCall.video("позвони по ватсапу Айгуль"))
     check("контакт: «позвони по ватсапу Айгуль»", "айгуль",
-        WaCall.contactOf("позвони по ватсапу Айгуль"))
+        WaCall.contactOf("позвони по ватсапу Айгуль")?.lowercase())
     check("контакт: «видеозвонок в ватсап маме»", "маме",
-        WaCall.contactOf("видеозвонок в ватсап маме"))
+        WaCall.contactOf("видеозвонок в ватсап маме")?.lowercase())
     check("контакт: «позвони в ватсап +7 701 123 45 67» содержит цифры", true,
         WaCall.contactOf("позвони в ватсап +7 701 123 45 67")?.contains("701") ?: false)
     check("контакт не разобран", null, WaCall.contactOf("позвони по ватсапу"))
@@ -1544,6 +1544,22 @@ fun main() {
     check("речь про автозвонок", true, WaCall.speech("Маме", "+7701", false, true).contains("нажимаю"))
     check("речь без спец. возможностей", true,
         WaCall.speech("Маме", "+7701", true, false).contains("сами"))
+
+
+    println("== WhatsApp: «позвони по видео» без слова WhatsApp ==")
+    check("«Позвони маме по видео» — видеозвонок", true, WaCall.isCommand("Позвони маме по видео"))
+    check("видео распознано в такой фразе", true, WaCall.video("Позвони маме по видео"))
+    check("контакт без «по видео»", "маме",
+        WaCall.contactOf("Позвони маме по видео")?.lowercase())
+    check("«позвони маме» — обычный звонок, не WhatsApp", false, WaCall.isCommand("позвони маме"))
+    check("«видеозвонок в Ватсаппе мама»", true, WaCall.isCommand("видеозвонок в Ватсаппе мама"))
+    check("контакт из «видеозвонок в Ватсаппе мама»", "мама",
+        WaCall.contactOf("видеозвонок в Ватсаппе мама")?.lowercase())
+    check("«Позвони в WhatsApp маме»", true, WaCall.isCommand("Позвони в WhatsApp маме"))
+    check("«позвони по видеосвязи Айгуль»", true, WaCall.isCommand("позвони по видеосвязи Айгуль"))
+    check("контакт «Айгуль» сохраняет регистр", "Айгуль",
+        WaCall.contactOf("позвони по видеосвязи Айгуль"))
+    check("сообщение — не звонок", false, WaCall.isCommand("напиши маме в ватсап"))
 
     println("")
     println("пройдено: $passed, провалено: $failed")
