@@ -178,6 +178,30 @@ object FarePilot {
         Step.WAIT -> Stage.FIND_PAYMENT
     }
 
+    /**
+     * Подпись похожа на кнопку «Номер», даже если это не точное слово.
+     *
+     * Нужна как второй заход: в живых приложениях подпись бывает «Номер
+     * билета», «123 Номер», «Номер ▸». Длинные подсказки («Введите номер с
+     * наклейки в салоне…») и денежные фразы сюда не попадают.
+     */
+    fun looksLikeNumberLabel(raw: String?): Boolean {
+        val t = norm(raw)
+        if (t.isEmpty() || t.length > 24) return false
+        if (!t.contains("номер")) return false
+        return !isForbidden(t)
+    }
+
+    /** Подписи соседних кнопок того же экрана — по ним ищем «Номер» вслепую. */
+    fun chipAnchor(raw: String?): String? {
+        return when (norm(raw)) {
+            "qr", "qr-код", "qr код" -> "QR"
+            "bluetooth", "блютуз" -> "Bluetooth"
+            "nfc", "нфс" -> "NFC"
+            else -> null
+        }
+    }
+
     /** Индекс первого разрешённого совпадения — для нажатия. */
     fun indexOf(texts: List<String>, target: String): Int? {
         for ((i, text) in texts.withIndex()) {

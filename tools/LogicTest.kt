@@ -1501,6 +1501,19 @@ fun main() {
     check("после «Номер» — заполняем", FarePilot.Stage.FILL, FarePilot.after(FarePilot.Step.OPEN_NUMBER))
     check("после заполнения — конец", FarePilot.Stage.DONE, FarePilot.after(FarePilot.Step.FILL))
 
+
+    println("== Оплата проезда: слепой поиск кнопки «Номер» ==")
+    check("«Номер» — похоже", true, FarePilot.looksLikeNumberLabel("Номер"))
+    check("«123 Номер» — похоже", true, FarePilot.looksLikeNumberLabel("123 Номер"))
+    check("«Номер билета» — похоже", true, FarePilot.looksLikeNumberLabel("Номер билета"))
+    check("длинная подсказка — не кнопка", false,
+        FarePilot.looksLikeNumberLabel("Введите номер с наклейки в салоне автобуса"))
+    check("денежная фраза — не кнопка", false, FarePilot.looksLikeNumberLabel("Оплата по номеру"))
+    check("якорь «QR»", "QR", FarePilot.chipAnchor("QR"))
+    check("якорь «Bluetooth»", "Bluetooth", FarePilot.chipAnchor("Bluetooth"))
+    check("якорь «NFC»", "NFC", FarePilot.chipAnchor("NFC"))
+    check("не якорь", null, FarePilot.chipAnchor("Оплата"))
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)
