@@ -1561,6 +1561,51 @@ fun main() {
         WaCall.contactOf("позвони по видеосвязи Айгуль"))
     check("сообщение — не звонок", false, WaCall.isCommand("напиши маме в ватсап"))
 
+    println("== Выбор из нескольких контактов: ответ не должен уходить в чат ==")
+    check("«второй номер» словами = «2» в имени", 100,
+        CallMatch.score("мама второй номер", "Мама 2 номер"))
+    check("«третья» = 3", true, CallMatch.score("мама третья", "Мама 3") >= 100)
+    check("«пятый номер» = 5", 5, CallMatch.ordinalValue("пятый"))
+    check("«второго» = 2", 2, CallMatch.ordinalValue("второго"))
+    check("«пятница» — не число", null, CallMatch.ordinalValue("пятница"))
+    check("«первомайская» — не число", null, CallMatch.ordinalValue("первомайская"))
+
+    val waContacts = listOf(
+        CallMatch.Candidate("Виолетта Мама Максима", "77011110001"),
+        CallMatch.Candidate("Гульназ Мама Элхан", "77011110002"),
+        CallMatch.Candidate("Мама", "77011110003"),
+        CallMatch.Candidate("Мама 2 номер", "77011110004")
+    )
+    check("«Мама» побеждает без переспроса", "Мама",
+        CallMatch.clearWinner("мама", waContacts)?.name)
+    check("«мама второй номер» побеждает", "Мама 2 номер",
+        CallMatch.clearWinner("мама второй номер", waContacts)?.name)
+    check("«мама» двусмысленна только без точного имени", null,
+        CallMatch.clearWinner("мам", waContacts))
+
+    println("== Уточнение звонка в WhatsApp держит выбор до ответа ==")
+    WaCall.clearChoice()
+    check("выбора ещё нет", false, WaCall.hasChoice())
+    check("ответ без уточнения ничего не выбирает", null, WaCall.resolveChoice("мама"))
+    WaCall.watchChoice(true, listOf(
+        WaCall.Candidate("Мама", "77011110003"),
+        WaCall.Candidate("Мама 2 номер", "77011110004")
+    ))
+    check("выбор запомнен", true, WaCall.hasChoice())
+    check("видео сохранено в уточнении", true, WaCall.choiceWasVideo())
+    check("в подсказке оба контакта", 2, WaCall.choiceNames().size)
+    check("нумерация в подсказке", true, WaCall.choicePrompt().startsWith("1) Мама"))
+    check("ответ «второму» — второй номер", "77011110004",
+        WaCall.resolveChoice("второму")?.number)
+    check("ответ «Мама 2 номер» — второй номер", "77011110004",
+        WaCall.resolveChoice("мама второй номер")?.number)
+    check("ответ «2» — второй номер", "77011110004",
+        WaCall.resolveChoice("2")?.number)
+    check("чужое имя не выбирает", null, WaCall.resolveChoice("погода на завтра"))
+    WaCall.clearChoice()
+    check("уточнение снято", false, WaCall.hasChoice())
+    check("после снятия видео сброшено", false, WaCall.choiceWasVideo())
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)

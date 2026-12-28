@@ -1,8 +1,8 @@
 {
-  "version": "3.3.1",
-  "name": "Джарвис 3.3.1",
-  "notes": "«Позвони маме по видео» и «видеозвонок в ватсап маме» теперь звонят, а не просят текст сообщения: звонок проверяется раньше отправки, видео-фраза без слова WhatsApp тоже ведёт на видеозвонок.",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.3.1.apk",
-  "size": 2562974,
+  "version": "3.4.0",
+  "name": "Джарвис 3.4.0",
+  "notes": "Меню по пунктам: все разделы списком вместо четырёх кнопок. Звонок в WhatsApp больше не срывается в чат, если контактов несколько: ответ «второму»/«Мама 2 номер» доводит звонок до конца, точное имя выбирается сразу.",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.0.apk",
+  "size": 2567070,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

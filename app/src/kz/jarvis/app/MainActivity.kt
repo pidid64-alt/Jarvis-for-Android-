@@ -28,6 +28,8 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_RESTART_WAKE = "restart_wake"
+        /** Команда, которую нужно произнести в переписке (пункты меню «что я умею» и т. п.). */
+        const val EXTRA_ASK = "ask"
         private const val REQ_SCREEN = 71
     }
 
@@ -88,18 +90,9 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
-        // новые разделы: планы, звонки, сеть, экран
-        findViewById<TextView>(R.id.btnNavBriefing).setOnClickListener {
-            startActivity(Intent(this, BriefingActivity::class.java))
-        }
-        findViewById<TextView>(R.id.btnNavCalls).setOnClickListener {
-            startActivity(Intent(this, CallsActivity::class.java))
-        }
-        findViewById<TextView>(R.id.btnNavNetwork).setOnClickListener {
-            startActivity(Intent(this, NetworkActivity::class.java))
-        }
-        findViewById<TextView>(R.id.btnNavScreen).setOnClickListener {
-            startScreenAnalysis(VisionPrompt.Mode.SHORT, "")
+        // меню: все разделы списком по пунктам (а не четыре кнопки над перепиской)
+        findViewById<TextView>(R.id.btnMenu).setOnClickListener {
+            startActivity(Intent(this, MenuActivity::class.java))
         }
 
         orb.setOnClickListener {
@@ -158,6 +151,11 @@ class MainActivity : Activity() {
             // фактический запуск выполнит ensureWakeService() из onResume.
             Toast.makeText(this, "Прослушивание включено — скажите «Джарвис»", Toast.LENGTH_LONG).show()
             intent.removeExtra(EXTRA_RESTART_WAKE)
+        }
+        val ask = intent.getStringExtra(EXTRA_ASK)
+        if (!ask.isNullOrBlank()) {
+            intent.removeExtra(EXTRA_ASK)
+            ui.postDelayed({ handleUser(ask) }, 350)
         }
         if (intent.getBooleanExtra(WakeWordService.EXTRA_AUTO_LISTEN, false)) {
             intent.removeExtra(WakeWordService.EXTRA_AUTO_LISTEN)

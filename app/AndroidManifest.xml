@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="36"
-    android:versionName="3.3.1">
+    android:versionCode="37"
+    android:versionName="3.4.0">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Камера: один кадр по команде «посмотри вокруг», только из видимого окна -->
@@ -114,6 +114,12 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings" />
+
+        <!-- Меню: все разделы списком по пунктам -->
+        <activity
+            android:name=".MenuActivity"
+            android:exported="false"
+            android:label="JARVIS Menu" />
 
         <!-- Новые разделы: планы, звонки, сеть Джарвисов, анализ экрана -->
         <activity
