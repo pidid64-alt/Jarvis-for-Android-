@@ -225,12 +225,32 @@ class FareActivity : Activity() {
         for (line in Fare.steps()) stepsCard.addView(Ui.body(this, line))
         stepsCard.addView(Ui.hint(this, Fare.quickest()))
         stepsCard.addView(Ui.hint(this, Fare.successHint()))
+        val autofillOn = Prefs.fareAutofill(this)
+        val handsOn = AutoSend.enabled(this)
         stepsCard.addView(
             Ui.hint(
                 this,
-                "Джарвис платёж не подтверждает: деньги уходят только после вашего нажатия."
+                when {
+                    autofillOn && handsOn ->
+                        "Автозаполнение включено: Джарвис сам откроет «Оплата» → «Номер» и " +
+                            "впишет цифры. Платёж он не подтверждает — деньги уходят только " +
+                            "после вашего нажатия."
+                    autofillOn ->
+                        "Чтобы Джарвис вписывал номер сам, включите «Джарвис — автоотправка» " +
+                            "в настройках спец. возможностей (кнопка ниже). Платёж он всё равно " +
+                            "не подтверждает — это всегда ваше нажатие."
+                    else ->
+                        "Джарвис платёж не подтверждает: деньги уходят только после вашего нажатия."
+                }
             )
         )
+        if (autofillOn && !handsOn) {
+            val a11yRow = Ui.buttonRow(this)
+            val a11yBtn = Ui.button(this, "Включить спец. возможности")
+            a11yBtn.setOnClickListener { launch(AutoSend.openSettings(this)) }
+            a11yRow.addView(a11yBtn)
+            page.addView(a11yRow)
+        }
         page.addView(stepsCard)
     }
 
@@ -328,11 +348,23 @@ class FareActivity : Activity() {
             )
             return
         }
-        setState("Номер ${Fare.grouped(value)} в буфере. Открываю Avtobys → «Оплата» → «Номер».")
-        say(
+        // Руки Джарвиса: если служба спец. возможностей включена — сам зайду в
+        // «Оплата» → «Номер» и впишу цифры. Подтверждение остаётся человеку.
+        val auto = Prefs.fareAutofill(this) && AutoSend.enabled(this)
+        if (auto) FarePilot.start(app, value)
+
+        setState(
+            if (auto) "Номер ${Fare.grouped(value)}. Открываю Avtobys и вписываю сам."
+            else "Номер ${Fare.grouped(value)} в буфере. Открываю Avtobys → «Оплата» → «Номер»."
+        )
+        val speech = if (auto) {
+            "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Открываю Avtobys: сам нажму " +
+                "«Оплата» и «Номер» и впишу цифры. Вам останется подтвердить платёж, сэр."
+        } else {
             "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Скопировал и открываю оплату, сэр. " +
                 Fare.spokenNextStep()
-        ) {
+        }
+        say(speech) {
             // голос отвечает в своём потоке: экран и запуск — из главного
             ui { openPay() }
         }

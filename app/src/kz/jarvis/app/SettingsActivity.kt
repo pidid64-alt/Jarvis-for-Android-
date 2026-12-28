@@ -82,6 +82,7 @@ class SettingsActivity : Activity() {
     private var syncingOpenWifi = false
     private var openWifiReceiverRegistered = false
 
+    private var tvFareStatus: TextView? = null
     private lateinit var swAutoScreen: Switch
     private lateinit var swAutoLoc: Switch
     private lateinit var swAutoVoice: Switch
@@ -343,6 +344,7 @@ class SettingsActivity : Activity() {
         refreshNoiseStatus()
         refreshAutoDesc()
         refreshAutoSendStatus()
+        refreshFareStatus()
         refreshOpenWifiStatus()
         refreshBgStatus()
         if (Prefs.wakeOn(this)) WakeWordService.start(this)
@@ -1273,7 +1275,64 @@ class SettingsActivity : Activity() {
             "AES-256-GCM, подключение — по одноразовому коду и подтверждению на двух устройствах."))
         root.addView(net)
 
+        addFareSection(root)
         addUpdateSection(root)
+    }
+
+    // ------------------------------------------------------------ оплата проезда
+
+    /**
+     * Оплата проезда: «пусть Джарвис всё сделает, я только кнопку».
+     *
+     * Кнопки в чужом приложении Android разрешает нажимать только службе
+     * спец. возможностей — та же, что жмёт «Отправить» в WhatsApp. Поэтому
+     * отдельной галочки в системе не нужно.
+     */
+    private fun addFareSection(root: LinearLayout) {
+        val fare = Ui.card(this)
+        fare.addView(Ui.title(this, "Оплата проезда"))
+        fare.addView(Ui.dim(this, "По команде «оплати проезд» Джарвис открывает Avtobys, " +
+            "сам заходит в «Оплата» → «Номер» и вписывает пять цифр с валидатора. " +
+            "Подтверждение платежа он не нажимает никогда — деньги двигаете вы."))
+        fare.addView(toggleRow("Заполнять номер в Avtobys сам", Prefs.fareAutofill(this)) { on ->
+            Prefs.setFareAutofill(this, on)
+            refreshFareStatus()
+        })
+        val status = Ui.dim(this, fareStatusText())
+        tvFareStatus = status
+        fare.addView(status)
+        val open = Ui.button(this, "Открыть спец. возможности")
+        open.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        open.setOnClickListener {
+            try {
+                startActivity(AutoSend.openSettings(this))
+            } catch (e: Exception) {
+                Toast.makeText(this, "Не смог открыть настройки", Toast.LENGTH_SHORT).show()
+            }
+        }
+        fare.addView(open)
+        fare.addView(Ui.hint(this, "Служба смотрит на экран Avtobys только во время оплаты: " +
+            "вне команды «оплати проезд» она этот экран не читает и ничего не сохраняет."))
+        root.addView(fare)
+    }
+
+    private fun fareStatusText(): String {
+        val hands = AutoSend.enabled(this)
+        return when {
+            hands && Prefs.fareAutofill(this) ->
+                "Готово: номер впишу сам, вам останется нажать подтверждение."
+            hands ->
+                "Спец. возможности включены, но автозаполнение выключено — номер только в буфер."
+            else ->
+                "Сейчас номер только копируется в буфер. Чтобы Джарвис вписывал его сам, " +
+                    "включите «Джарвис — автоотправка» в списке ниже."
+        }
+    }
+
+    private fun refreshFareStatus() {
+        tvFareStatus?.text = fareStatusText()
     }
 
     // ---------------------------------------------------------- обновления

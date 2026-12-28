@@ -25,6 +25,13 @@ class AutoSendService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
+        // «оплати проезд»: доводим до поля ввода в приложении оплаты.
+        // Вне этой команды FarePilot.active = false и служба к Avtobys не лезет.
+        if (FarePilot.active && pkg == FarePilot.targetPackage) {
+            try {
+                FarePilotRunner.onEvent(this, pkg)
+            } catch (e: Throwable) { }
+        }
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
