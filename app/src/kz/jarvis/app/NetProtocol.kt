@@ -137,6 +137,55 @@ object NetProtocol {
             "экран|звук|без звука|вибро|спи)"
     )
 
+    /** Глаголы, с которых начинается «передай/скажи второму джарвису …». */
+    private val PEER_VERB = Regex(
+        "^(?:скажи|передай|сообщи|напиши|выполни|сделай|запусти)\\s+"
+    )
+
+    /** Формы порядковых, которыми называют второй телефон (не «первое слово»). */
+    private val PEER_ORDINAL = Regex(
+        "^(?:первому|первой|первого|второму|второй|второго|третьему|третьей|" +
+            "третьего|четвертому|четвертой|четвертого)$"
+    )
+
+    /** Слова-маркеры устройства: «джарвису», «телефону», «устройству». */
+    private val PEER_NOUN = Regex("^(?:джарвис|телефон|устройств|смартфон)[а-я]*$")
+
+    /**
+     * Адресат без предлога «на»: «второму джарвису громкость на максимум»,
+     * «скажи второму поставь громкость на максимум», «передай второму, что я
+     * задержусь». Возвращает (как назвали адресата, что ему передать).
+     *
+     * null — фраза не про другое устройство: её должны разобрать остальные
+     * правила («скажи всем джарвисам …» — это вещание, «второй раз» — не адрес).
+     */
+    fun peerTarget(phrase: String): Pair<String, String>? {
+        var s = phrase.trim().lowercase(java.util.Locale.ROOT).replace('ё', 'е')
+        if (s.isEmpty()) return null
+        val hadVerb = PEER_VERB.containsMatchIn(s)
+        if (hadVerb) s = PEER_VERB.replace(s, "").trim()
+        s = s.removePrefix("на ").trim()
+        if (s.isEmpty()) return null
+
+        val tokens = s.split(Regex("\\s+")).toMutableList()
+        val who = tokens.first().trim(',', ':', ';')
+        if (!PEER_ORDINAL.matches(who)) return null
+        tokens.removeAt(0)
+
+        // «джарвису», «телефону» после адресата — часть обращения, не команда
+        var nouns = 0
+        while (tokens.isNotEmpty() && PEER_NOUN.matches(tokens.first().trim(',', ':', ';'))) {
+            tokens.removeAt(0)
+            nouns++
+        }
+        // без глагола и без слова-маркера «второй раз …» — это не адресат
+        if (!hadVerb && nouns == 0) return null
+
+        val body = tokens.joinToString(" ").trim().trimStart(',', ':', ';').trim()
+        if (body.length < 2) return null
+        return who to body
+    }
+
     data class Msg(
         val type: Type,
         val id: String,

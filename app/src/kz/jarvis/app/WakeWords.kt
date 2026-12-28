@@ -137,15 +137,37 @@ object WakeWords {
     fun strip(text: String): String = removeFromText(normalize(text))
 
     /**
+     * «Джарвис» только как обращение: начало фразы или самый её конец.
+     * Внутри фразы слово не трогаем — там оно адресат.
+     */
+    private val WAKE_AT_START = Regex(
+        "^\\s*(?:" + VARIANTS.joinToString("|") + ")(?=[\\s,.!?:;-]|$)[\\s,.!?:;-]*",
+        RegexOption.IGNORE_CASE
+    )
+    private val WAKE_AT_END = Regex(
+        "(?:^|\\s)(?:" + VARIANTS.joinToString("|") + ")\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
      * То же, но сохраняет остальные символы (знаки математических операций,
      * цифры с точкой и т.п.) — для разбора команд.
+     *
+     * Слово «Джарвис» убирается ТОЛЬКО как обращение — в начале («Джарвис,
+     * который час») или в конце («включи фонарик, джарвис»). Внутри фразы оно
+     * остаётся: «скажи второму джарвису поставь громкость на максимум» — здесь
+     * «джарвису» это адресат, и раньше это слово съедалось, из-за чего команда
+     * уходила себе же вместо второго телефона.
      */
     fun removeFromText(text: String): String {
-        var s = text
+        var s = text.trim()
         var guard = 0
-        while (WAKE_IN_TEXT.containsMatchIn(s) && guard++ < 4) {
-            s = WAKE_IN_TEXT.replace(s, " ")
+        while (guard++ < 4) {
+            val cut = WAKE_AT_START.replace(s, "").trim()
+            if (cut == s) break
+            s = cut
         }
+        s = WAKE_AT_END.replace(s, " ")
         return s.replace(Regex("\\s+"), " ").trim()
             .trim(',', '.', '!', '?', ':', ';', '-', '–', '—')
             .trim()
