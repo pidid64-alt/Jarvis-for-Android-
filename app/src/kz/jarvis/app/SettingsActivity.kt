@@ -1313,9 +1313,44 @@ class SettingsActivity : Activity() {
             }
         }
         fare.addView(open)
+        val fareLog = Ui.button(this, "Журнал оплаты")
+        fareLog.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        fareLog.setOnClickListener { showFareLog() }
+        fare.addView(fareLog)
         fare.addView(Ui.hint(this, "Служба смотрит на экран Avtobys только во время оплаты: " +
-            "вне команды «оплати проезд» она этот экран не читает и ничего не сохраняет."))
+            "вне команды «оплати проезд» она этот экран не читает и ничего не сохраняет. " +
+            "Если автозаполнение встало на каком-то шаге — «Журнал оплаты» покажет, " +
+            "какие кнопки Джарвис видел и что нажал."))
         root.addView(fare)
+    }
+
+    /** Что служба видела и что нажимала в Avtobys — для точных правок. */
+    private fun showFareLog() {
+        AutoLog.attach(this)
+        val body = AutoLog.tail(150).lines()
+            .filter { it.contains("оплата:") }
+            .joinToString("\n")
+            .ifBlank { "(пока пусто: команда «оплати проезд» ещё не запускалась)" }
+        val pad = (14 * resources.displayMetrics.density).toInt()
+        val tv = TextView(this).apply {
+            text = "Шаги автозаполнения в Avtobys. Пришлите эти строки, если что-то " +
+                "не сработало — по ним видно, какие кнопки служба видела.\n\n" + body
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(0xFFDFDFDF.toInt())
+            setPadding(pad, pad, pad, pad)
+        }
+        val sv = android.widget.ScrollView(this).apply {
+            addView(tv)
+            setPadding(pad, pad / 3, pad, pad / 3)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Журнал оплаты")
+            .setView(sv)
+            .setPositiveButton("Закрыть", null)
+            .show()
     }
 
     private fun fareStatusText(): String {

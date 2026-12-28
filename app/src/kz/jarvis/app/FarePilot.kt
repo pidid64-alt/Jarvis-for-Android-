@@ -22,6 +22,15 @@ object FarePilot {
     /** Что делать на текущем экране. */
     enum class Step { WAIT, OPEN_PAYMENT, OPEN_NUMBER, FILL, DONE }
 
+    /**
+     * Стадия сессии. Раньше решение принималось по одному снимку экрана, и
+     * это давало залипание: на экране сканера видно «Отсканируйте QR-код», а
+     * кнопку «Номер» служба не находила — план снова говорил «нажми
+     * «Оплату»», и Джарвис крутил одну и ту же синюю кнопку.
+     * Теперь стадия двигается только вперёд.
+     */
+    enum class Stage { FIND_PAYMENT, FIND_NUMBER, FILL, DONE }
+
     /** Экран глазами службы: тексты видимых узлов и наличие поля ввода. */
     data class Screen(
         val texts: List<String>,
@@ -96,11 +105,28 @@ object FarePilot {
             t.contains("куп") || t.contains("перевест")
     }
 
-    /** Нажимать ли этот узел: он должен совпасть с целью и не быть денежным. */
-    fun canClick(text: String?, target: String): Boolean {
+    /**
+     * Похоже ли подпись на цель.
+     *
+     * Строгое равенство слишком хрупкое: у кнопки бывает подпись «Номер»,
+     * «123 Номер», «Номер ▸» — всё это одна и та же кнопка. Но длинные
+     * фразы («Оплата проезда», «Введите номер …») не принимаем: там легко
+     * нажать не то.
+     */
+    fun matches(text: String?, target: String): Boolean {
         val t = norm(text)
-        if (t.isEmpty() || t != norm(target)) return false
-        return !isForbidden(t)
+        val g = norm(target)
+        if (t.isEmpty() || g.isEmpty()) return false
+        if (t == g) return true
+        if (t.length > g.length + 6) return false
+        return t.startsWith(g) || t.endsWith(" $g") || t.contains(" $g ") ||
+            t.contains(g) && !t.contains(" ")
+    }
+
+    /** Нажимать ли этот узел: подпись похожа на цель и не денежная. */
+    fun canClick(text: String?, target: String): Boolean {
+        if (!matches(text, target)) return false
+        return !isForbidden(text)
     }
 
     /**
@@ -110,18 +136,46 @@ object FarePilot {
      * есть ли поле ввода; потом ищем кнопку «Номер» (экран сканера QR), и
      * только затем нижнюю вкладку «Оплата» (главный экран).
      */
-    fun plan(s: Screen): Step {
-        val t = s.texts.map { norm(it) }
-        val hasNumberChip = t.any { it == "номер" || it == "по номеру" || it == "ввод номера" }
-        val hasPaymentTab = t.any { it == "оплата" }
-        val hasQr = t.any { it == "qr" || it.contains("qr-код") || it.contains("отсканируйте") }
-        return when {
-            s.fieldHasCode -> Step.DONE
-            s.hasEditable -> Step.FILL
-            hasNumberChip -> Step.OPEN_NUMBER
-            hasPaymentTab || hasQr -> Step.OPEN_PAYMENT
-            else -> Step.WAIT
+    fun plan(s: Screen): Step = plan(Stage.FIND_PAYMENT, s)
+
+    /** План с учётом стадии: назад не откатываемся. */
+    fun plan(stage: Stage, s: Screen): Step {
+        val hasNumberChip = s.texts.any { canClick(it, "Номер") }
+        val hasPaymentTab = s.texts.any { canClick(it, "Оплата") }
+        val hasQr = s.texts.any {
+            val t = norm(it)
+            t == "qr" || t.contains("qr-код") || t.contains("отсканируйте")
         }
+        return when (stage) {
+            Stage.DONE -> Step.DONE
+            Stage.FIND_PAYMENT -> when {
+                s.fieldHasCode -> Step.DONE
+                s.hasEditable -> Step.FILL
+                hasNumberChip -> Step.OPEN_NUMBER
+                hasPaymentTab || hasQr -> Step.OPEN_PAYMENT
+                else -> Step.WAIT
+            }
+            Stage.FIND_NUMBER -> when {
+                s.fieldHasCode -> Step.DONE
+                s.hasEditable -> Step.FILL
+                hasNumberChip -> Step.OPEN_NUMBER
+                else -> Step.WAIT
+            }
+            Stage.FILL -> when {
+                s.fieldHasCode -> Step.DONE
+                s.hasEditable -> Step.FILL
+                else -> Step.WAIT
+            }
+        }
+    }
+
+    /** Куда двигаться после удачного действия. */
+    fun after(step: Step): Stage = when (step) {
+        Step.OPEN_PAYMENT -> Stage.FIND_NUMBER
+        Step.OPEN_NUMBER -> Stage.FILL
+        Step.FILL -> Stage.DONE
+        Step.DONE -> Stage.DONE
+        Step.WAIT -> Stage.FIND_PAYMENT
     }
 
     /** Индекс первого разрешённого совпадения — для нажатия. */

@@ -1480,6 +1480,27 @@ fun main() {
             FarePilot.filledSpeech("45217").contains("вы"))
     check("если не вышло — номер в буфере", true, FarePilot.failedSpeech().contains("буфере"))
 
+
+    println("== Оплата проезда: похожие подписи и стадии ==")
+    check("«Номер» точь-в-точь", true, FarePilot.matches("Номер", "Номер"))
+    check("«123 Номер» — та же кнопка", true, FarePilot.matches("123 Номер", "Номер"))
+    check("«Номер ▸» — та же кнопка", true, FarePilot.matches("Номер ▸", "Номер"))
+    check("длинная фраза — не кнопка", false,
+        FarePilot.matches("Введите номер с наклейки в салоне автобуса", "Номер"))
+    check("«Оплата проезда» не годится как вкладка «Оплата»", false,
+        FarePilot.matches("Оплата проезда", "Оплата"))
+    check("«Оплата» — вкладка", true, FarePilot.matches("Оплата", "Оплата"))
+    check("денежную кнопку не жмём по похожести", false, FarePilot.canClick("Оплатить", "Оплата"))
+    check("стадия «ищу оплату»: вижу «Номер» — жму его", FarePilot.Step.OPEN_NUMBER,
+        FarePilot.plan(FarePilot.Stage.FIND_PAYMENT, payScreen))
+    check("стадия «ищу номер»: та же синяя кнопка больше не нужна", FarePilot.Step.WAIT,
+        FarePilot.plan(FarePilot.Stage.FIND_NUMBER,
+            FarePilot.Screen(listOf("Отсканируйте QR-код", "QR", "Bluetooth"), false)))
+    check("после «Оплаты» переходим к поиску номера", FarePilot.Stage.FIND_NUMBER,
+        FarePilot.after(FarePilot.Step.OPEN_PAYMENT))
+    check("после «Номер» — заполняем", FarePilot.Stage.FILL, FarePilot.after(FarePilot.Step.OPEN_NUMBER))
+    check("после заполнения — конец", FarePilot.Stage.DONE, FarePilot.after(FarePilot.Step.FILL))
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)
