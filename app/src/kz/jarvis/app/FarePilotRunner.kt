@@ -30,6 +30,15 @@ object FarePilotRunner {
     private var finished = false
     private var nextAt = 0L
 
+    /** Стадия сессии: только вперёд — так синяя кнопка не жмётся по кругу. */
+    private var stage = FarePilot.Stage.FIND_PAYMENT
+
+    /** Что уже нажимали в этой сессии: второй раз то же самое не жмём. */
+    private val clicked = HashMap<String, Int>()
+
+    private var stageAt = 0L
+    private var swipes = 0
+
     /** Точка входа: вызывается из службы на каждое событие нужного окна. */
     fun onEvent(service: AccessibilityService, pkg: String) {
         if (!FarePilot.active) return
@@ -41,6 +50,11 @@ object FarePilotRunner {
             lastActionAt = 0L
             nextAt = 0L
             finished = false
+            stage = FarePilot.Stage.FIND_PAYMENT
+            stageAt = 0L
+            swipes = 0
+            clicked.clear()
+            log(service, "начал: пакет $pkg, номер ${FarePilot.code}")
         }
         if (finished) return
         val now = SystemClock.elapsedRealtime()
@@ -59,12 +73,19 @@ object FarePilotRunner {
     }
 
     private fun step(service: AccessibilityService) {
-        val root = service.rootInActiveWindow ?: run {
+        // Смотрим ВСЕ окна приложения оплаты, а не только активное: сканер QR
+        // и нижние листы часто живут в отдельном окне, и в активном дереве
+        // нужной кнопки просто нет.
+        val nodes = ArrayList<AccessibilityNodeInfo>()
+        val seen = HashSet<AccessibilityNodeInfo>()
+        for (root in rootsOf(service)) {
+            if (!seen.add(root)) continue
+            walk(root, nodes, 0)
+        }
+        if (nodes.isEmpty()) {
             retry(service)
             return
         }
-        val nodes = ArrayList<AccessibilityNodeInfo>()
-        walk(root, nodes, 0)
 
         val code = FarePilot.code
         val texts = ArrayList<String>(nodes.size)
@@ -82,14 +103,98 @@ object FarePilotRunner {
             fieldHasCode = field != null && FarePilot.fieldHolds(fieldText, code)
         )
 
-        when (FarePilot.plan(screen)) {
+        val step = FarePilot.plan(stage, screen)
+        if (stageAt == 0L) stageAt = SystemClock.elapsedRealtime()
+
+        when (step) {
             FarePilot.Step.DONE -> finish(service, true)
             FarePilot.Step.FILL -> {
-                if (field != null && fill(field, code)) finish(service, true) else retry(service)
+                if (field != null && fill(field, code)) {
+                    log(service, "вписал номер в поле")
+                    stage = FarePilot.Stage.DONE
+                    finish(service, true)
+                } else {
+                    log(service, "поле есть, но записать не вышло")
+                    retry(service)
+                }
             }
             FarePilot.Step.OPEN_NUMBER -> clickByText(service, nodes, "Номер")
             FarePilot.Step.OPEN_PAYMENT -> clickByText(service, nodes, "Оплата")
-            FarePilot.Step.WAIT -> retry(service)
+            FarePilot.Step.WAIT -> {
+                // «Номер» не видно: возможно, нижний лист надо подтянуть вверх
+                val waited = SystemClock.elapsedRealtime() - stageAt
+                if (stage == FarePilot.Stage.FIND_NUMBER && waited > 2_500 && swipes < 2) {
+                    swipes++
+                    log(service, "не вижу «Номер», подтягиваю лист вверх")
+                    swipeUp(service)
+                    stageAt = SystemClock.elapsedRealtime()
+                    nextAt = stageAt + FarePilot.STEP_DELAY_MS * 2
+                } else {
+                    logSeen(service, texts, "жду")
+                    retry(service)
+                }
+            }
+        }
+    }
+
+    /** Корни всех окон, которые сейчас принадлежат приложению оплаты. */
+    private fun rootsOf(service: AccessibilityService): List<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>(2)
+        try {
+            for (w in service.windows) {
+                val root = try { w.root } catch (e: Throwable) { null } ?: continue
+                val pkg = try { root.packageName?.toString() } catch (e: Throwable) { null }
+                if (pkg == FarePilot.targetPackage) out.add(root)
+            }
+        } catch (e: Throwable) { }
+        if (out.isEmpty()) {
+            val active = try { service.rootInActiveWindow } catch (e: Throwable) { null }
+            if (active != null) out.add(active)
+        }
+        return out
+    }
+
+    /** Диагностика: что служба реально видит на экране. */
+    private fun logSeen(service: AccessibilityService, texts: List<String>, why: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLoggedAt < 1_500) return
+        lastLoggedAt = now
+        val sample = texts.asSequence()
+            .map { it.replace(Regex("\\s+"), " ").trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(10)
+            .joinToString(" | ") { it.take(28) }
+        log(service, "стадия $stage, $why: $sample")
+    }
+
+    private var lastLoggedAt = 0L
+
+    private fun log(service: AccessibilityService, line: String) {
+        AutoLog.add(service, "оплата: $line")
+    }
+
+    /** Подтянуть нижний лист вверх — если нужная кнопка ниже экрана. */
+    private fun swipeUp(service: AccessibilityService) {
+        try {
+            val metrics = service.resources.displayMetrics
+            val x = metrics.widthPixels / 2f
+            val path = android.graphics.Path().apply {
+                moveTo(x, metrics.heightPixels * 0.78f)
+                lineTo(x, metrics.heightPixels * 0.42f)
+            }
+            service.dispatchGesture(
+                android.accessibilityservice.GestureDescription.Builder()
+                    .addStroke(
+                        android.accessibilityservice.GestureDescription.StrokeDescription(
+                            path, 0, 320
+                        )
+                    )
+                    .build(),
+                null, null
+            )
+        } catch (e: Throwable) {
+            log(service, "свайп не вышел: ${e.message?.take(40)}")
         }
     }
 
@@ -118,11 +223,24 @@ object FarePilotRunner {
             finish(service, false)
             return
         }
+        // одно и то же не жмём второй раз: именно так Джарвис крутил одну
+        // синюю кнопку, когда не находил «Номер»
+        val times = clicked[target] ?: 0
+        if (times >= 1) {
+            log(service, "«$target» уже нажимал — второй раз не жму")
+            retry(service)
+            return
+        }
         if (click(node)) {
+            clicked[target] = times + 1
             actions++
-            lastActionAt = SystemClock.elapsedRealtime()
+            stage = FarePilot.after(if (target == "Номер") FarePilot.Step.OPEN_NUMBER else FarePilot.Step.OPEN_PAYMENT)
+            stageAt = SystemClock.elapsedRealtime()
+            lastActionAt = stageAt
             nextAt = lastActionAt + FarePilot.STEP_DELAY_MS * 2
+            log(service, "нажал «$target» (видел: ${label?.take(20)}), стадия $stage")
         } else {
+            log(service, "«$target» не нажался")
             retry(service)
         }
     }
@@ -188,6 +306,7 @@ object FarePilotRunner {
     private fun finish(service: AccessibilityService, filled: Boolean) {
         if (finished) return
         finished = true
+        log(service, if (filled) "готово: номер в поле" else "не вышло: $stage")
         FarePilot.stop()
         val text = if (filled) FarePilot.filledSpeech(FarePilot.lastCode) else FarePilot.failedSpeech()
         try {
