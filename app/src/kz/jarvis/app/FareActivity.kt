@@ -1,12 +1,16 @@
 package kz.jarvis.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -25,6 +29,7 @@ import android.widget.TextView
 class FareActivity : Activity() {
 
     companion object {
+        private const val REQ_CAMERA = 72
         const val EXTRA_SAID = "fare_said"
         const val EXTRA_CODE = "fare_code"
 
@@ -79,6 +84,9 @@ class FareActivity : Activity() {
         }
     }
 
+    /** Все изменения экрана — только из главного потока. */
+    private val main = Handler(Looper.getMainLooper())
+
     private lateinit var page: LinearLayout
     private lateinit var tvState: TextView
     private var code: String? = null
@@ -104,10 +112,35 @@ class FareActivity : Activity() {
         build()
         loadAddress()
         if (code.isNullOrBlank()) {
-            shoot()
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                shoot()
+            } else {
+                setState("Нужно разрешение на камеру")
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            }
         } else {
             // номер уже известен: сразу готовим оплату, камеру не дёргаем
             useCode(code!!, fromCamera = false)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        code: Int,
+        permissions: Array<out String>,
+        results: IntArray
+    ) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != REQ_CAMERA) return
+        val granted = results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            shoot()
+        } else {
+            setState("Без камеры номер не прочитать")
+            say(
+                "Без разрешения на камеру номер с валидатора не прочитать, сэр. " +
+                    "Разрешите камеру в настройках Джарвиса или назовите цифры: " +
+                    "«оплати проезд 4 5 2 1 7»."
+            )
         }
     }
 
@@ -197,8 +230,20 @@ class FareActivity : Activity() {
         )
     }
 
-    private fun setState(text: String) {
-        tvState.text = text
+    /**
+     * Обновить строку состояния. Раньше это делалось напрямую — и кадр с
+     * камеры приходил в фоновом потоке, Android убивал процесс, а приложение
+     * «перезапускалось» через пару секунд после открытия экрана.
+     */
+    private fun setState(text: String) = ui { if (::tvState.isInitialized) tvState.text = text }
+
+    /** Живо ли ещё окно: после закрытия трогать его виджеты нельзя. */
+    private fun alive() = !isFinishing && !isDestroyed
+
+    /** Выполнить в главном потоке, если окно ещё живо. */
+    private fun ui(block: () -> Unit) {
+        val run = { if (alive() && ::page.isInitialized) block() }
+        if (Looper.myLooper() == Looper.getMainLooper()) run() else main.post(run)
     }
 
     // ------------------------------------------------------------ геолокация
@@ -207,7 +252,7 @@ class FareActivity : Activity() {
         Thread {
             val fix = Geo.lastKnown(this) ?: return@Thread
             val addr = try { Geo.address(this, fix) } catch (e: Exception) { null }
-            runOnUiThread {
+            ui {
                 address = addr ?: String.format(
                     java.util.Locale.US, "%.5f, %.5f", fix.lat, fix.lng
                 )
@@ -235,13 +280,14 @@ class FareActivity : Activity() {
                 setState(error ?: "Кадр не получился, сэр.")
                 return@capture
             }
+            if (!alive()) return@capture
             setState("Читаю номер…")
             Thread {
                 val raw = Vision.ask(this, jpeg, Fare.visionSystem(), Fare.visionQuestion())
                 val found = Fare.parseCode(raw)
                 val readRoute = Regex("маршрут\\s*№?\\s*(\\d{1,3})").find(raw.lowercase())
                     ?.groupValues?.get(1).orEmpty()
-                runOnUiThread {
+                ui {
                     route = readRoute
                     if (found == null) {
                         setState("Номер не разглядел.")
@@ -283,7 +329,8 @@ class FareActivity : Activity() {
             "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Скопировал и открываю оплату, сэр. " +
                 "Подтверждение платежа — за вами."
         ) {
-            openPay()
+            // голос отвечает в своём потоке: экран и запуск — из главного
+            ui { openPay() }
         }
     }
 

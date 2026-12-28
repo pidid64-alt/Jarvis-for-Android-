@@ -13,6 +13,7 @@ import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -41,12 +42,22 @@ object CameraShot {
     /**
      * Делает кадр и отдаёт JPEG. Колбэк вызывается ровно один раз —
      * либо снимок, либо человеческое объяснение, почему не вышло.
+     *
+     * Колбэк всегда приходит в ГЛАВНОМ потоке. Камера отдаёт кадр в своём
+     * фоновом потоке, и раньше окно оплаты обновляло из него надписи —
+     * Android убивал процесс («Only the original thread that created a view
+     * hierarchy can touch its views»), и приложение перезапускалось как раз
+     * через пару секунд после открытия экрана.
      */
     fun capture(c: Context, onDone: (jpeg: ByteArray?, error: String?) -> Unit) {
         val done = AtomicBoolean(false)
         val app = c.applicationContext
+        val main = Handler(Looper.getMainLooper())
         val finished: (ByteArray?, String?) -> Unit = { jpeg, err ->
-            if (done.compareAndSet(false, true)) onDone(jpeg, err)
+            if (done.compareAndSet(false, true)) {
+                if (Looper.myLooper() == Looper.getMainLooper()) onDone(jpeg, err)
+                else main.post { onDone(jpeg, err) }
+            }
         }
         if (!available(app)) {
             finished(null, "На этом телефоне нет камеры, сэр.")

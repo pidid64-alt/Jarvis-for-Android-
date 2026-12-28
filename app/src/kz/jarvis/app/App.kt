@@ -18,6 +18,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Notify.createChannels(this)
+        // причина падения — в файл: приложение не должно «молча перезапускаться»
+        Crash.install(this)
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
@@ -31,7 +33,10 @@ class App : Application() {
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {
+                // запоминаем экран: при падении будет видно, где именно
+                Crash.screen = activity.javaClass.simpleName
+            }
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
