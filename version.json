@@ -1,8 +1,8 @@
 {
-  "version": "3.1.8",
-  "name": "Джарвис 3.1.8",
-  "notes": "Исправлено: «Проверить сейчас» сразу после выпуска больше не отвечает «у вас свежая версия». Проверка спрашивает все источники (релизы, version.json через raw и через API GitHub) и берёт самую свежую версию; у raw-ссылок обходится пятиминутный кэш CDN.",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.1.8.apk",
+  "version": "3.1.9",
+  "name": "Джарвис 3.1.9",
+  "notes": "Экран оплаты теперь повторяет живой Avtobys: вкладка «Оплата» → кнопка «Номер» → вставить номер → подтвердить, и признак успеха — «Активный билет №N». Плюс подсказка про самый быстрый путь: кнопка «QR» в самом Avtobys.",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.1.9.apk",
   "size": 2542494,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }
