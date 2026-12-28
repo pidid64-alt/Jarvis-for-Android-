@@ -80,6 +80,7 @@ object Prefs {
     private const val K_SCREEN_SEND = "screen_send_image"
     private const val K_SCREEN_LAST_MODE = "screen_last_mode"
     private const val K_CAMERA_LOOK = "camera_look"
+    private const val K_FARE_AUTOFILL = "fare_autofill"
     private const val K_FARE_APP = "fare_app"
     private const val K_FARE_CODE = "fare_code"
     private const val K_FARE_ROUTE = "fare_route"
@@ -466,6 +467,15 @@ object Prefs {
 
     /** Приложение оплаты проезда (пакет), которое выбрал сам Джарвис. */
     fun fareApp(c: Context): String = sp(c).getString(K_FARE_APP, "").orEmpty()
+
+    /**
+     * Заполнять номер в приложении оплаты автоматически (служба спец.
+     * возможностей). Включено по умолчанию: человек хочет нажать одну кнопку.
+     */
+    fun fareAutofill(c: Context): Boolean = sp(c).getBoolean(K_FARE_AUTOFILL, true)
+
+    fun setFareAutofill(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_FARE_AUTOFILL, on).apply()
 
     fun setFareApp(c: Context, pkg: String) =
         sp(c).edit().putString(K_FARE_APP, pkg).apply()

@@ -1,8 +1,8 @@
 {
-  "version": "3.1.9",
-  "name": "Джарвис 3.1.9",
-  "notes": "Экран оплаты теперь повторяет живой Avtobys: вкладка «Оплата» → кнопка «Номер» → вставить номер → подтвердить, и признак успеха — «Активный билет №N». Плюс подсказка про самый быстрый путь: кнопка «QR» в самом Avtobys.",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.1.9.apk",
-  "size": 2542494,
+  "version": "3.2.0",
+  "name": "Джарвис 3.2.0",
+  "notes": "Теперь Джарвис делает всё сам: по команде «оплати проезд» он открывает Avtobys, заходит в «Оплата» → «Номер» и вписывает пять цифр с валидатора. Вам остаётся нажать подтверждение платежа — его Джарвис не нажимает никогда.",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.2.0.apk",
+  "size": 2550686,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

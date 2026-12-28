@@ -15,6 +15,7 @@ import kz.jarvis.app.Deck
 import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
 import kz.jarvis.app.Fare
+import kz.jarvis.app.FarePilot
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1438,6 +1439,46 @@ fun main() {
     check("признак успеха — активный билет", true, Fare.successHint().contains("Активный билет"))
     check("что сказать после копирования", true,
         Fare.spokenNextStep().contains("«Номер»") && Fare.spokenNextStep().contains("подтверждение за вами"))
+
+
+    println("== Оплата проезда: Джарвис доводит до кнопки ==")
+    val mainScreen = FarePilot.Screen(listOf("Главная", "Оплата", "Маршруты", "Профиль"), false)
+    check("главный экран Avtobys — открыть «Оплату»", FarePilot.Step.OPEN_PAYMENT,
+        FarePilot.plan(mainScreen))
+    val payScreen = FarePilot.Screen(
+        listOf("Отсканируйте QR-код", "QR", "Bluetooth", "NFC", "Номер"), false
+    )
+    check("экран оплаты — нажать «Номер»", FarePilot.Step.OPEN_NUMBER, FarePilot.plan(payScreen))
+    val inputScreen = FarePilot.Screen(listOf("Введите номер", "Номер"), true)
+    check("поле ввода — вписать цифры", FarePilot.Step.FILL, FarePilot.plan(inputScreen))
+    check("номер уже в поле — готово", FarePilot.Step.DONE,
+        FarePilot.plan(inputScreen.copy(fieldHasCode = true)))
+    check("непонятный экран — ждать", FarePilot.Step.WAIT,
+        FarePilot.plan(FarePilot.Screen(listOf("Профиль"), false)))
+
+    check("«Оплатить» — запрещено", true, FarePilot.isForbidden("Оплатить"))
+    check("«Подтвердить платёж» — запрещено", true, FarePilot.isForbidden("Подтвердить платёж"))
+    check("«Списать» — запрещено", true, FarePilot.isForbidden("Списать"))
+    check("«Купить» — запрещено", true, FarePilot.isForbidden("Купить билет"))
+    check("вкладка «Оплата» — можно", false, FarePilot.isForbidden("Оплата"))
+    check("«Номер» — можно", false, FarePilot.isForbidden("Номер"))
+    check("«QR» — можно", false, FarePilot.isForbidden("QR"))
+    check("денежную кнопку не жмём даже по имени", false, FarePilot.canClick("Оплатить", "Оплатить"))
+    check("вкладку «Оплата» жмём", true, FarePilot.canClick("Оплата", "Оплата"))
+    check("совпадение по другому тексту не годится", false, FarePilot.canClick("Оплатить", "Оплата"))
+    check("индекс кнопки «Номер» — только точное совпадение", 3,
+        FarePilot.indexOf(listOf("QR", "Bluetooth", "NFC", "Номер", "По номеру"), "Номер") ?: -1)
+    check("кнопки нет — null", null, FarePilot.indexOf(listOf("QR", "Bluetooth"), "Номер"))
+    check("лимиты соблюдены", true, FarePilot.withinLimits(3, 20_000))
+    check("слишком много действий — стоп", false, FarePilot.withinLimits(12, 1_000))
+    check("время вышло — стоп", false, FarePilot.withinLimits(2, 91_000))
+    check("поле с маской содержит номер", true, FarePilot.fieldHolds("4 5217", "45217"))
+    check("другие цифры в поле", false, FarePilot.fieldHolds("4521", "45217"))
+    check("пустое поле", false, FarePilot.fieldHolds("", "45217"))
+    check("после заполнения остаётся кнопка человеку", true,
+        FarePilot.filledSpeech("45217").contains("подтверждение") &&
+            FarePilot.filledSpeech("45217").contains("вы"))
+    check("если не вышло — номер в буфере", true, FarePilot.failedSpeech().contains("буфере"))
 
     println("")
     println("пройдено: $passed, провалено: $failed")
