@@ -118,12 +118,28 @@ object FarePilotRunner {
                     retry(service)
                 }
             }
-            FarePilot.Step.OPEN_NUMBER -> clickByText(service, nodes, "Номер")
+            FarePilot.Step.OPEN_NUMBER -> {
+                if (!clickByText(service, nodes, "Номер")) {
+                    // Подписи «Номер» в дереве нет (custom-отрисовка, Compose,
+                    // иконка без текста). Тогда жмём по расположению: кнопка
+                    // «Номер» стоит справа от «NFC», на одной строке с ней.
+                    tapNumberByLayout(service, nodes)
+                }
+            }
             FarePilot.Step.OPEN_PAYMENT -> clickByText(service, nodes, "Оплата")
             FarePilot.Step.WAIT -> {
-                // «Номер» не видно: возможно, нижний лист надо подтянуть вверх
                 val waited = SystemClock.elapsedRealtime() - stageAt
-                if (stage == FarePilot.Stage.FIND_NUMBER && waited > 2_500 && swipes < 2) {
+                val permission = permissionDialog(service)
+                if (permission) {
+                    // Avtobys просит разрешение на камеру для своего сканера:
+                    // системное окно чужое, нажать за человека нельзя
+                    log(service, "мешает системный запрос разрешения")
+                    say(service, "Avtobys просит разрешение — разрешите один раз, и повторите «оплати проезд».")
+                    finish(service, false)
+                } else if (stage == FarePilot.Stage.FIND_NUMBER && hasChipAnchors(nodes)) {
+                    // «Номер» в дереве нет, но соседние кнопки видны — жмём по месту
+                    tapNumberByLayout(service, nodes)
+                } else if (stage == FarePilot.Stage.FIND_NUMBER && waited > 2_000 && swipes < 2) {
                     swipes++
                     log(service, "не вижу «Номер», подтягиваю лист вверх")
                     swipeUp(service)
@@ -135,6 +151,32 @@ object FarePilotRunner {
                 }
             }
         }
+    }
+
+    /** Видны ли соседние кнопки «QR» / «Bluetooth» / «NFC». */
+    private fun hasChipAnchors(nodes: List<AccessibilityNodeInfo>): Boolean {
+        for (n in nodes) {
+            val text = try { n.text?.toString() } catch (e: Throwable) { null }
+            val desc = try { n.contentDescription?.toString() } catch (e: Throwable) { null }
+            if (FarePilot.chipAnchor(text) != null || FarePilot.chipAnchor(desc) != null) return true
+        }
+        return false
+    }
+
+    /** Висит ли системный запрос разрешения (камера у Avtobys). */
+    private fun permissionDialog(service: AccessibilityService): Boolean = try {
+        service.windows.any { w ->
+            val pkg = try { w.root?.packageName?.toString() } catch (e: Throwable) { null }
+            pkg != null && (pkg.contains("permissioncontroller") || pkg.contains("packageinstaller"))
+        }
+    } catch (e: Throwable) {
+        false
+    }
+
+    private fun say(service: AccessibilityService, text: String) {
+        try {
+            if (Prefs.ttsOn(service)) Speaker.once(service.applicationContext, text)
+        } catch (e: Throwable) { }
     }
 
     /** Корни всех окон, которые сейчас принадлежат приложению оплаты. */
@@ -203,8 +245,9 @@ object FarePilotRunner {
         service: AccessibilityService,
         nodes: List<AccessibilityNodeInfo>,
         target: String
-    ) {
+    ): Boolean {
         var found: AccessibilityNodeInfo? = null
+        // 1) точное/почти точное совпадение
         for (n in nodes) {
             val text = try { n.text?.toString() } catch (e: Throwable) { null }
             val desc = try { n.contentDescription?.toString() } catch (e: Throwable) { null }
@@ -213,23 +256,30 @@ object FarePilotRunner {
                 break
             }
         }
-        val node = found ?: run {
-            retry(service)
-            return
+        // 2) «Номер билета», «123 Номер», «Номер ▸» — только для кнопки «Номер»
+        if (found == null && target == "Номер") {
+            for (n in nodes) {
+                val text = try { n.text?.toString() } catch (e: Throwable) { null }
+                val desc = try { n.contentDescription?.toString() } catch (e: Throwable) { null }
+                if (FarePilot.looksLikeNumberLabel(text) || FarePilot.looksLikeNumberLabel(desc)) {
+                    found = n
+                    break
+                }
+            }
         }
+        val node = found ?: return false
         // страховка уже по самому узлу: деньги не трогаем ни при каких условиях
         val label = try { node.text?.toString() ?: node.contentDescription?.toString() } catch (e: Throwable) { null }
         if (FarePilot.isForbidden(label)) {
             finish(service, false)
-            return
+            return true
         }
         // одно и то же не жмём второй раз: именно так Джарвис крутил одну
         // синюю кнопку, когда не находил «Номер»
         val times = clicked[target] ?: 0
         if (times >= 1) {
             log(service, "«$target» уже нажимал — второй раз не жму")
-            retry(service)
-            return
+            return true
         }
         if (click(node)) {
             clicked[target] = times + 1
@@ -239,10 +289,103 @@ object FarePilotRunner {
             lastActionAt = stageAt
             nextAt = lastActionAt + FarePilot.STEP_DELAY_MS * 2
             log(service, "нажал «$target» (видел: ${label?.take(20)}), стадия $stage")
+            return true
+        }
+        log(service, "«$target» не нажался")
+        return false
+    }
+
+    /**
+     * Кнопка «Номер» по расположению.
+     *
+     * На экране «Оплата» четыре кнопки в две строки: «QR» и «Bluetooth» сверху,
+     * «NFC» и «Номер» снизу. Если текста «Номер» в дереве нет, но видны
+     * соседки — жмём точку справа от «NFC» (или снизу от «Bluetooth»).
+     * Координаты берём из самих узлов, поэтому это работает при любом
+     * разрешении и плотности экрана.
+     */
+    private fun tapNumberByLayout(service: AccessibilityService, nodes: List<AccessibilityNodeInfo>) {
+        if (clicked["Номер"] != null) {
+            giveUp(service, "кнопка «Номер» не находится")
+            return
+        }
+        var qr: android.graphics.Rect? = null
+        var bt: android.graphics.Rect? = null
+        var nfc: android.graphics.Rect? = null
+        for (n in nodes) {
+            val text = try { n.text?.toString() } catch (e: Throwable) { null }
+            val desc = try { n.contentDescription?.toString() } catch (e: Throwable) { null }
+            val anchor = FarePilot.chipAnchor(text) ?: FarePilot.chipAnchor(desc) ?: continue
+            val rect = android.graphics.Rect()
+            try {
+                n.getBoundsInScreen(rect)
+            } catch (e: Throwable) {
+                continue
+            }
+            if (rect.width() <= 0 || rect.height() <= 0) continue
+            when (anchor) {
+                "QR" -> if (qr == null) qr = rect
+                "Bluetooth" -> if (bt == null) bt = rect
+                "NFC" -> if (nfc == null) nfc = rect
+            }
+        }
+
+        val targetX: Int
+        val targetY: Int
+        when {
+            nfc != null && bt != null -> {
+                // «Номер» — справа от «NFC», на той же строке
+                targetX = bt.centerX()
+                targetY = nfc.centerY()
+            }
+            nfc != null -> {
+                targetX = nfc.centerX() + nfc.width()
+                targetY = nfc.centerY()
+            }
+            bt != null -> {
+                targetX = bt.centerX()
+                targetY = bt.centerY() + bt.height()
+            }
+            else -> {
+                log(service, "соседние кнопки не видны: QR=$qr BT=$bt NFC=$nfc")
+                retry(service)
+                return
+            }
+        }
+        log(service, "жму «Номер» по расположению: ($targetX, $targetY), qr=$qr bt=$bt nfc=$nfc")
+        if (tap(service, targetX, targetY)) {
+            clicked["Номер"] = 1
+            actions++
+            stage = FarePilot.Stage.FILL
+            stageAt = SystemClock.elapsedRealtime()
+            nextAt = stageAt + FarePilot.STEP_DELAY_MS * 3
         } else {
-            log(service, "«$target» не нажался")
+            log(service, "нажатие по координатам не вышло")
             retry(service)
         }
+    }
+
+    /** Одиночное нажатие в точке — жест службы спец. возможностей. */
+    private fun tap(service: AccessibilityService, x: Int, y: Int): Boolean = try {
+        val path = android.graphics.Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        service.dispatchGesture(
+            android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(
+                    android.accessibilityservice.GestureDescription.StrokeDescription(
+                        path, 0, 90
+                    )
+                )
+                .build(),
+            null, null
+        )
+        true
+    } catch (e: Throwable) {
+        false
+    }
+
+    private fun giveUp(service: AccessibilityService, why: String) {
+        log(service, "стоп: $why")
+        finish(service, false)
     }
 
     private fun retry(service: AccessibilityService) {

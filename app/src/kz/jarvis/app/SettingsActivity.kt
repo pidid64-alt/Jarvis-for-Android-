@@ -1313,6 +1313,12 @@ class SettingsActivity : Activity() {
             }
         }
         fare.addView(open)
+        val fareTest = Ui.button(this, "Проверить автозаполнение")
+        fareTest.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        fareTest.setOnClickListener { testFarePilot() }
+        fare.addView(fareTest)
         val fareLog = Ui.button(this, "Журнал оплаты")
         fareLog.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1324,6 +1330,45 @@ class SettingsActivity : Activity() {
             "Если автозаполнение встало на каком-то шаге — «Журнал оплаты» покажет, " +
             "какие кнопки Джарвис видел и что нажал."))
         root.addView(fare)
+    }
+
+    /**
+     * Проба автозаполнения без автобуса: открывает приложение оплаты и
+     * подставляет тестовый номер. Нужна, чтобы проверить руки Джарвиса дома,
+     * а не в салоне, и увидеть причину в «Журнале оплаты».
+     */
+    private fun testFarePilot() {
+        val pkg = FareActivity.findApp(this)
+        if (pkg == null) {
+            Toast.makeText(this, "Приложение оплаты на телефоне не найдено", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!AutoSend.enabled(this)) {
+            Toast.makeText(this, "Сначала включите «Джарвис — автоотправка»", Toast.LENGTH_LONG).show()
+            try {
+                startActivity(AutoSend.openSettings(this))
+            } catch (e: Exception) { }
+            return
+        }
+        val code = Prefs.lastFareCode(this).ifBlank { "45217" }
+        FarePilot.start(pkg, code)
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch == null) {
+            Toast.makeText(this, "Не смог открыть приложение оплаты", Toast.LENGTH_LONG).show()
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(launch)
+            Toast.makeText(
+                this,
+                "Проба: должен нажать «Оплата» → «Номер» и вписать $code. " +
+                    "Потом смотрите «Журнал оплаты»",
+                Toast.LENGTH_LONG
+            ).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не смог открыть: ${e.message?.take(50)}", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Что служба видела и что нажимала в Avtobys — для точных правок. */
