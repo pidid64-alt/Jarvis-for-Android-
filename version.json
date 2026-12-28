@@ -1,8 +1,8 @@
 {
-  "version": "3.4.3",
-  "name": "Джарвис 3.4.3",
-  "notes": "Второй телефон больше не повторяет команду, а выполняет её: «чтобы поставил громкость» теперь приказ. В «Сети Джарвисов» появилась кнопка «Проверить» с дословным ответом второго телефона и журнал обменов.",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.3.apk",
-  "size": 2571166,
+  "version": "3.4.4",
+  "name": "Джарвис 3.4.4",
+  "notes": "Погода не только на сегодня: «погода завтра», «послезавтра», «на неделю», «на три дня», «погода в субботу», «будет ли дождь завтра». Раньше «на завтра» уходило в сервис как город «завтра».",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.4.apk",
+  "size": 2579358,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

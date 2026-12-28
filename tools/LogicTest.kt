@@ -34,6 +34,7 @@ import kz.jarvis.app.Units
 import kz.jarvis.app.ResearchPlan
 import kz.jarvis.app.VoiceProfile
 import kz.jarvis.app.Know
+import kz.jarvis.app.Forecast
 import kz.jarvis.app.WakeWords
 import kz.jarvis.app.WebSearch
 import kz.jarvis.app.WindowCmd
@@ -1670,6 +1671,71 @@ fun main() {
     check("«поставь громкость» — не телефон", null,
         NetProtocol.peerTarget("поставь громкость на максимум"))
     check("адресат без текста", null, NetProtocol.peerTarget("скажи второму"))
+
+    println("== Погода: «на завтра» — это день, а не город ==")
+    check("«погода на завтра» — период", Forecast.Range.TOMORROW,
+        Forecast.rangeOf("погода на завтра"))
+    check("«погода на завтра» — города нет", null, Forecast.cityOf("погода на завтра"))
+    check("«какая погода завтра» — период", Forecast.Range.TOMORROW,
+        Forecast.rangeOf("какая погода завтра"))
+    check("«погода послезавтра»", Forecast.Range.DAY_AFTER, Forecast.rangeOf("погода послезавтра"))
+    check("«погода на неделю»", Forecast.Range.WEEK, Forecast.rangeOf("погода на неделю"))
+    check("«погода на 7 дней»", Forecast.Range.WEEK, Forecast.rangeOf("погода на 7 дней"))
+    check("«погода на три дня»", Forecast.Range.THREE, Forecast.rangeOf("погода на три дня"))
+    check("«погода в субботу»", Forecast.Range.WEEKDAY, Forecast.rangeOf("погода в субботу"))
+    check("«погода в среду» — среда", 3, Forecast.weekdayOf("погода в среду"))
+    check("«погода в воскресенье» — 7", 7, Forecast.weekdayOf("погода в воскресенье"))
+    check("«будет ли дождь завтра»", Forecast.Range.TOMORROW,
+        Forecast.rangeOf("будет ли дождь завтра"))
+    check("«погода» без периода — текущая", Forecast.Range.NOW, Forecast.rangeOf("какая погода"))
+    check("«погода в Алматы» — город", "Алматы", Forecast.cityOf("погода в Алматы"))
+    check("«погода в Алматы на завтра» — город", "Алматы",
+        Forecast.cityOf("погода в Алматы на завтра"))
+    check("«погода на неделю в Астане» — город", "Астане",
+        Forecast.cityOf("погода на неделю в Астане"))
+    check("«какая температура на улице» — города нет", null,
+        Forecast.cityOf("какая температура на улице"))
+
+    val json = """
+        {"daily":{"time":["2026-12-24","2026-12-25","2026-12-26"],
+        "weather_code":[3,61,0],"temperature_2m_max":[5.4,-2.6,7.0],
+        "temperature_2m_min":[-3.2,-9.8,1.1],"precipitation_probability_max":[10,80,0]}}
+    """.trimIndent()
+    val days = Forecast.daysFromJson(json)
+    check("дней в прогнозе", 3, days.size)
+    check("завтра — дождь", 61, days[1].code)
+    check("днём завтра −2.6 → -2", -2, days[1].tMax)
+    check("ночью завтра −9.8 → -9", -9, days[1].tMin)
+    check("осадки завтра", 80, days[1].rain)
+    check("описание дождя", "небольшой дождь", Forecast.describe(61))
+    check("описание ясно", "ясно", Forecast.describe(0))
+    check("описание грозы", "гроза", Forecast.describe(95))
+    check("метка дня 0 — сегодня", "сегодня", Forecast.dayLabel(days[0], 0))
+    check("метка дня 1 — завтра", "завтра", Forecast.dayLabel(days[1], 1))
+    check("26 декабря", "26 декабря", Forecast.monthDay("2026-12-26"))
+    val withNulls = """
+        {"daily":{"time":["2026-12-24","2026-12-25","2026-12-26"],
+        "weather_code":[3,61,0],"temperature_2m_max":[5.4,null,7.0],
+        "temperature_2m_min":[-3.2,-9.8,1.1],"precipitation_probability_max":[null,80,0]}}
+    """.trimIndent()
+    val nullable = Forecast.daysFromJson(withNulls)
+    check("null не сдвигает дни", 3, nullable.size)
+    check("null в максимуме не ломает соседей", 7, nullable[2].tMax)
+    check("null в осадках — «нет данных»", -1, nullable[0].rain)
+
+    val tomorrow = Forecast.speech(days, Forecast.Range.TOMORROW, null, "Алматы")
+    check("ответ на завтра содержит день", true, tomorrow.contains("Завтра"))
+    check("ответ на завтра содержит дождь", true, tomorrow.contains("небольшой дождь"))
+    check("ответ на завтра содержит осадки", true, tomorrow.contains("80%"))
+    check("ответ на завтра содержит город", true, tomorrow.contains("в Алматы"))
+    check("неделя перечисляет дни", true,
+        Forecast.speech(days, Forecast.Range.WEEK, null, null).contains("послезавтра"))
+    check("пустой прогноз — честный текст", true,
+        Forecast.speech(emptyList(), Forecast.Range.TOMORROW, null, null).contains("Не разобрал"))
+    check("координаты из геокодера", 43.25 to 76.95,
+        Forecast.coordsFromJson("""{"results":[{"name":"Алматы","latitude":43.25,"longitude":76.95}]}"""))
+    check("город из геокодера", "Алматы",
+        Forecast.placeFromJson("""{"results":[{"name":"Алматы","latitude":43.25,"longitude":76.95}]}"""))
 
     println("")
     println("пройдено: $passed, провалено: $failed")

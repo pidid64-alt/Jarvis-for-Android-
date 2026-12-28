@@ -52,6 +52,7 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/Stopwatch.kt" \
   "$ROOT/app/src/kz/jarvis/app/Timezones.kt" \
   "$ROOT/app/src/kz/jarvis/app/Units.kt" \
+  "$ROOT/app/src/kz/jarvis/app/Forecast.kt" \
   "$ROOT/app/src/kz/jarvis/app/LifeCalc.kt" \
   "$ROOT/app/src/kz/jarvis/app/DateFacts.kt" \
   "$ROOT/app/src/kz/jarvis/app/TextTools.kt" \
