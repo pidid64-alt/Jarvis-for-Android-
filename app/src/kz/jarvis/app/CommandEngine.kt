@@ -2047,6 +2047,30 @@ object CommandEngine {
             )
         }
 
+        // «скажи второму джарвису поставь громкость на максимум», «второму
+        // джарвису громкость на максимум», «скажи второму, что я задержусь».
+        // Слово «на» и даже слово «Джарвис» тут не обязательны.
+        NetProtocol.peerTarget(s)?.let { (who, body) ->
+            val target = NetHub.resolveTarget(ctx, who)
+                ?: return Outcome(
+                    "Второго телефона сейчас нет в сети, сэр. Скажите «включи сеть " +
+                        "джарвисов» и подключите его — сама команда к нему не ушла."
+                )
+            if (NetProtocol.looksLikeCommand(body)) {
+                return Outcome(
+                    "Передаю «${target.name}»: $body",
+                    endDialog = true,
+                    async = { c, cb ->
+                        cb("«${target.name}»: " + NetHub.askCommand(c, target.deviceId, body))
+                    }
+                )
+            }
+            return Outcome(
+                "Передаю «${target.name}»…",
+                async = { c, cb -> cb(NetHub.sendText(c, target.deviceId, body)) }
+            )
+        }
+
         // сообщение другому Джарвису
         val textMsg = Regex(
             "^(?:передай|скажи|сообщи|напиши)\\s+(.+?)\\s+джарвис[а-я]*\\s*[,:]?\\s*(?:что\\s+|чтобы\\s+)?(.+)$"
@@ -2066,7 +2090,9 @@ object CommandEngine {
                 return Outcome(
                     "Передаю «${target.name}»: $body",
                     endDialog = true,
-                    async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, body)) }
+                    async = { c, cb ->
+                        cb("«${target.name}»: " + NetHub.askCommand(c, target.deviceId, body))
+                    }
                 )
             }
             return Outcome(
@@ -2488,7 +2514,9 @@ object CommandEngine {
             return Outcome(
                 "Передаю «${target.name}»: $command",
                 endDialog = true,
-                async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, command)) }
+                async = { c, cb ->
+                    cb("«${target.name}»: " + NetHub.askCommand(c, target.deviceId, command))
+                }
             )
         }
         // «второму джарвису громкость на максимум» — без «на» и без запятой
@@ -2500,7 +2528,9 @@ object CommandEngine {
                     return Outcome(
                         "Передаю «${target.name}»: $body",
                         endDialog = true,
-                        async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, body)) }
+                        async = { c, cb ->
+                            cb("«${target.name}»: " + NetHub.askCommand(c, target.deviceId, body))
+                        }
                     )
                 }
             }
@@ -2514,7 +2544,9 @@ object CommandEngine {
             return Outcome(
                 "Передаю «${target.name}»: $command",
                 endDialog = true,
-                async = { c, cb -> cb(NetHub.askCommand(c, target.deviceId, command)) }
+                async = { c, cb ->
+                    cb("«${target.name}»: " + NetHub.askCommand(c, target.deviceId, command))
+                }
             )
         }
         return null
