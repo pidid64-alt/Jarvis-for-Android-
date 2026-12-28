@@ -30,6 +30,14 @@ object Updater {
     /** Запасной вариант: обычный JSON в репозитории (когда релизов ещё нет). */
     const val FALLBACK = "https://raw.githubusercontent.com/$REPO/main/version.json"
 
+    /**
+     * Тот же version.json, но через API содержимого. Нужен потому, что raw
+     * отдаётся через CDN и до пяти минут держит старую копию: сразу после
+     * выпуска «проверить обновления» отвечало «у вас свежая версия». Ответ
+     * API не кэшируется, поэтому он и решает спор.
+     */
+    const val CONTENTS = "https://api.github.com/repos/$REPO/contents/version.json"
+
     /** authority своего ContentProvider для раздачи скачанного APK установщику. */
     const val AUTHORITY = "kz.jarvis.app.apk"
 
@@ -58,56 +66,94 @@ object Updater {
      * в ветке main. В отчёте об ошибке видно, что именно ответил каждый адрес,
      * иначе «сервер не ответил» ничего не объясняет.
      */
+    /** Где нашлась версия и какая — чтобы отчёт был правдой, а не догадкой. */
+    @Volatile
+    var lastSource: String = ""
+        private set
+
+    @Volatile
+    var lastRemote: String = ""
+        private set
+
+    /** Кандидат от одного источника. */
+    private class Candidate(val release: Update.Release, val source: String, val raw: String)
+
+    /**
+     * Синхронная проверка — только из фонового потока.
+     *
+     * Спрашиваем ВСЕ источники и берём самую свежую версию: свой URL из
+     * настроек, GitHub Releases, version.json в main (с обходом кэша CDN) и
+     * version.json через API содержимого. Раньше брался первый ответивший —
+     * и закэшированная копия могла скрыть новый выпуск.
+     */
     fun check(c: Context): Result {
         val log = ArrayList<String>()
+        val found = ArrayList<Candidate>()
+
+        fun collect(url: String, accept: String = "application/vnd.github+json", bust: Boolean = false) {
+            val target = if (bust) Update.cacheBust(url, System.currentTimeMillis()) else url
+            val got = fetch(target, accept)
+            var line = describe(url, got)
+            val body = got.body
+            if (body == null) {
+                log += line
+                return
+            }
+            val release = Update.parseAny(body)
+            if (release == null) {
+                log += line
+                return
+            }
+            if (release.apkUrl == null) {
+                // релиз без вложенного APK бесполезен — идём дальше
+                line += " (версия ${release.version}, APK не указан)"
+                log += line
+                return
+            }
+            log += line
+            found += Candidate(release, url.replace("https://", "").take(60), body)
+        }
 
         // 1) свой источник, если задан в настройках
         val custom = Prefs.updateUrl(c)
-        if (custom.isNotBlank()) {
-            val got = fetch(custom)
-            log += describe(custom, got)
-            val release = got.body?.let { Update.parse(it) ?: Update.parseSimple(it) }
-            if (release != null) return finish(c, release, got.body)
-        }
-
+        if (custom.isNotBlank()) collect(custom, bust = true)
         // 2) GitHub Releases — список, чтобы видеть и предварительные выпуски
-        val api = fetch(API_LIST)
-        log += describe(API_LIST, api)
-        var release = api.body?.let { Update.parseAny(it) }
-        if (release != null && release.apkUrl == null) {
-            // релиз без вложенного APK бесполезен — идём дальше
-            log[log.lastIndex] = "${describe(API_LIST, api)} (в релизах нет APK)"
-            release = null
+        collect(API_LIST)
+        // 3) version.json в main: raw (CDN обходим параметром) и API содержимого
+        collect(FALLBACK, bust = true)
+        collect(CONTENTS, accept = "application/vnd.github.raw")
+
+        if (found.isEmpty()) {
+            val hint = when {
+                log.all { it.contains("404") } ->
+                    "В репозитории пока нет ни релиза с APK, ни version.json в ветке main — " +
+                        "обновлению неоткуда взяться. Приложите APK к релизу на GitHub " +
+                        "или слейте ветку с version.json в main."
+                log.any { it.contains("нет связи") || it.contains("таймаут") } ->
+                    "Похоже, нет интернета: ни один адрес не ответил."
+                else -> "Все источники ответили, но разобрать версию не удалось."
+            }
+            return Result.Failed(
+                "Проверить обновления не вышло, сэр. $hint\n\nЧто ответили адреса:\n" +
+                    log.joinToString("\n")
+            )
         }
-        if (release != null) return finish(c, release, api.body)
 
-        // 3) version.json в main
-        val plain = fetch(FALLBACK)
-        log += describe(FALLBACK, plain)
-        val simple = plain.body?.let { Update.parseSimple(it) }
-        if (simple != null) return finish(c, simple, plain.body)
-
-        val hint = when {
-            log.all { it.contains("404") } ->
-                "В репозитории пока нет ни релиза с APK, ни version.json в ветке main — " +
-                    "обновлению неоткуда взяться. Приложите APK к релизу на GitHub " +
-                    "или слейте ветку с version.json в main."
-            log.any { it.contains("нет связи") || it.contains("таймаут") } ->
-                "Похоже, нет интернета: ни один адрес не ответил."
-            else -> "Все источники ответили, но разобрать версию не удалось."
+        var best = found.first()
+        for (cand in found) {
+            if (Update.isNewer(cand.release.version, best.release.version)) best = cand
         }
-        return Result.Failed(
-            "Проверить обновления не вышло, сэр. $hint\n\nЧто ответили адреса:\n" +
-                log.joinToString("\n")
-        )
-    }
-
-    private fun finish(c: Context, release: Update.Release, raw: String?): Result {
-        if (raw != null) sp(c).edit().putString(K_CACHED, raw).apply()
+        lastSource = best.source
+        lastRemote = best.release.version
+        sp(c).edit().putString(K_CACHED, best.raw).apply()
         Prefs.setUpdateLastCheck(c, System.currentTimeMillis())
-        return if (Update.isNewer(release.version, localVersion(c))) Result.Found(release)
+        return if (Update.isNewer(best.release.version, localVersion(c))) Result.Found(best.release)
         else Result.UpToDate
     }
+
+    /** Короткая строка для отчёта в настройках: откуда взялась версия. */
+    fun report(): String =
+        if (lastSource.isBlank()) "" else "Источник: $lastSource — там версия $lastRemote."
 
     /** Ответ одного адреса: код состояния и тело, либо причина сбоя. */
     private class Got(val code: Int, val body: String?) {
@@ -120,13 +166,13 @@ object Updater {
         else if (got.code > 0) "$name → HTTP ${got.code}" else "$name → нет связи"
     }
 
-    private fun fetch(url: String): Got = try {
-        rawFetch(url)
+    private fun fetch(url: String, accept: String = "application/vnd.github+json"): Got = try {
+        rawFetch(url, accept)
     } catch (e: Exception) {
         Got(-1, null)
     }
 
-    private fun rawFetch(url: String): Got {
+    private fun rawFetch(url: String, accept: String): Got {
         var current = URL(url)
         var redirects = 0
         while (redirects < 4) {
@@ -134,7 +180,7 @@ object Updater {
             conn.connectTimeout = 8000
             conn.readTimeout = 10000
             conn.setRequestProperty("User-Agent", "Jarvis-Android")
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            conn.setRequestProperty("Accept", accept)
             val code = conn.responseCode
             if (code in 300..399) {
                 val next = conn.getHeaderField("Location") ?: return Got(code, null)
@@ -165,7 +211,9 @@ object Updater {
     /** Текст для голоса: проверка + запоминание выпуска. */
     fun checkAndSpeak(c: Context): String = when (val r = check(c)) {
         is Result.Found -> Update.speech(r.release, localVersion(c))
-        Result.UpToDate -> "У вас свежая версия ${localVersion(c)}, сэр. Обновляться не нужно."
+        Result.UpToDate ->
+            "У вас свежая версия ${localVersion(c)}, сэр. Обновляться не нужно." +
+                if (lastRemote.isNotBlank()) " Источники сообщают $lastRemote." else ""
         is Result.Failed -> r.message
     }
 
@@ -184,8 +232,11 @@ object Updater {
         val dir = File(c.cacheDir, "updates").apply { mkdirs() }
         val target = File(dir, Update.fileFor(release.version))
         val tmp = File(dir, target.name + ".part")
+        // У raw-ссылок тоже бывает кэш: свежеслитый APK ещё пять минут «не
+        // существует». Параметр t= заставляет CDN отдать настоящий файл.
+        val fresh = Update.cacheBust(url, System.currentTimeMillis())
         return try {
-            val conn = URL(url).openConnection() as HttpURLConnection
+            val conn = URL(fresh).openConnection() as HttpURLConnection
             conn.connectTimeout = 10000
             conn.readTimeout = 20000
             conn.instanceFollowRedirects = true

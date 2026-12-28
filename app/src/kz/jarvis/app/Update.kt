@@ -26,6 +26,22 @@ object Update {
             .ifEmpty { listOf(0) }
     }
 
+    /**
+     * Ссылка в обход кэша GitHub raw.
+     *
+     * `raw.githubusercontent.com` отдаётся через CDN с `max-age=300`, и сразу
+     * после выпуска там ещё старый `version.json` (или 404 на новый APK).
+     * Лишний параметр делает URL уникальным, и CDN идёт к источнику.
+     * Ссылки релизов (S3) и всё остальное не трогаем: там подпись в URL,
+     * и любой добавленный параметр её ломает.
+     */
+    fun cacheBust(url: String, stamp: Long): String {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return url
+        if (!url.contains("raw.githubusercontent.com")) return url
+        val sep = if (url.contains('?')) '&' else '?'
+        return "$url${sep}t=$stamp"
+    }
+
     /** «v3.1.0» → «3.1.0». */
     fun versionOf(tag: String?): String =
         tag.orEmpty().trim().removePrefix("v").removePrefix("V").ifBlank { "0" }

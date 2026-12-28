@@ -1324,8 +1324,12 @@ class SettingsActivity : Activity() {
                             status.text = "Доступна версия ${result.release.version}"
                             Updater.showDialog(this, result.release)
                         }
-                        Updater.Result.UpToDate ->
-                            status.text = "У вас свежая версия ${Updater.localVersion(this)}"
+                        Updater.Result.UpToDate -> {
+                            val where = Updater.report()
+                            status.text =
+                                "У вас свежая версия ${Updater.localVersion(this)}" +
+                                    if (where.isNotBlank()) "\n$where" else ""
+                        }
                         is Updater.Result.Failed -> status.text = result.message
                     }
                 }
