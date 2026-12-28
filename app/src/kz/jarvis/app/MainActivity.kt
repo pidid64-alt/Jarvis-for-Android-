@@ -123,10 +123,25 @@ class MainActivity : Activity() {
         }
 
         handleWakeIntent(intent)
+        showLastCrash()
         refreshWakeIcon()
         // Microphone FGS запускаем только из onResume: Android 14–16 ещё не
         // считает Activity видимой во время onCreate и запрещает while-in-use тип.
         if (Prefs.openWifiOn(this)) OpenWifiService.start(this)
+    }
+
+    /**
+     * Если прошлый запуск оборвался исключением — показываем причину прямо
+     * в переписке. Так «перезапускается через две секунды» превращается в
+     * конкретную строку, а не в догадки.
+     */
+    private fun showLastCrash() {
+        val crash = Crash.take(this) ?: return
+        addMessage(
+            "Прошлый запуск прервался — вот причина. Если повторяется, пришлите " +
+                "мне этот текст:\n$crash",
+            false
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

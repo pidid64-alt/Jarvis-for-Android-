@@ -15,6 +15,7 @@ import kz.jarvis.app.Deck
 import kz.jarvis.app.Emotion
 import kz.jarvis.app.Energy
 import kz.jarvis.app.Fare
+import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
 import kz.jarvis.app.LlmRequests
@@ -1373,6 +1374,43 @@ fun main() {
     check("озвучка короче текста", true,
         VisionPrompt.speakable(longAnswer, VisionPrompt.Mode.DETAILED).length < longAnswer.length)
     check("чистка ответа", "ответ", VisionPrompt.cleanAnswer("```ответ```"))
+
+
+    println("== Журнал падений: что показать после перезапуска ==")
+    val trace = """
+        |Экран: FareActivity
+        |Поток: jarvis-camera
+        |Время: 24.12.2026 19:40:02
+        |
+        |java.lang.IllegalStateException: Only the original thread that created a view hierarchy can touch its views.
+        |	at android.view.ViewRootImpl.checkThread(ViewRootImpl.java:9000)
+        |	at kz.jarvis.app.FareActivity.setState(FareActivity.kt:238)
+        |""".trimMargin()
+    check("падение: причина с сообщением",
+        "java.lang.IllegalStateException: Only the original thread that created a view hierarchy can touch its views.\n" +
+            "Экран: FareActivity\n" +
+            "at kz.jarvis.app.FareActivity.setState(FareActivity.kt:238)",
+        CrashText.summary(trace))
+    check("падение: пустой журнал", null, CrashText.summary(""))
+    check("падение: одни переводы строк", null, CrashText.summary("\n\n   \n"))
+    check("падение: только служебные строки", null,
+        CrashText.summary("Экран: MainActivity\nПоток: main\nВремя: 01.01.2026 10:00:00\n"))
+    check("падение: без экрана остаётся причина",
+        "java.lang.OutOfMemoryError: bitmap",
+        CrashText.summary("java.lang.OutOfMemoryError: bitmap"))
+    check("падение: Caused by не выдаём за главное",
+        "java.lang.IllegalStateException: real\n" +
+            "at kz.jarvis.app.FareActivity.openPay(FareActivity.kt:10)",
+        CrashText.summary(
+            "Caused by: java.lang.RuntimeException: wrapper\n" +
+                "java.lang.IllegalStateException: real\n" +
+                "\tat kz.jarvis.app.FareActivity.openPay(FareActivity.kt:10)"
+        ))
+    check("падение: длинное сообщение обрезаем", true,
+        CrashText.summary("java.lang.Error: " + "x".repeat(900))!!.length <= 300)
+    check("падение: чужой стек не подставляем", false,
+        CrashText.summary("java.lang.Error: boom\n\tat com.other.Thing.run(Thing.java:1)")
+            ?.contains("com.other") ?: false)
 
     println("")
     println("пройдено: $passed, провалено: $failed")
