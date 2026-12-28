@@ -91,6 +91,11 @@ object SmartCall {
         }
         if (found.size == 1) return dialMatch(c, found[0], sim)
 
+        // ровно одно имя совпало целиком («Мама» среди «Мама 2 номер» и прочих) —
+        // это и есть адресат, список тут только мешает
+        CallMatch.clearWinner(name, found.map { CallMatch.Candidate(it.name, it.number, it.label) })
+            ?.let { w -> found.firstOrNull { it.number == w.number }?.let { return dialMatch(c, it, sim) } }
+
         // несколько совпадений: показываем список и ждём ответа
         choice = found.take(5)
         choiceSim = sim

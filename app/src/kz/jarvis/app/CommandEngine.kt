@@ -1780,6 +1780,31 @@ object CommandEngine {
      * Возвращает null, если ничего не ждёт ответа: тогда фраза идёт дальше.
      */
     private fun pendingAction(ctx: Context, s: String): Outcome? {
+        // «позвони по видео маме» → список контактов: ответ «мама»/«второму»
+        // должен стать звонком, а не новой темой разговора
+        if (WaCall.hasChoice()) {
+            val video = WaCall.choiceWasVideo()
+            if (Regex("^(?:отмена|отмени|никому|не надо|нет)$").matches(s)) {
+                WaCall.clearChoice()
+                return Outcome("Хорошо, никому не звоню, сэр.")
+            }
+            // это новая команда, а не выбор — уточнение снимаем
+            val newCommand = WaCall.isCommand(s) || Regex(
+                "^(?:позвони|набери|звони|напиши|отправь|открой|включи|выключи|поставь|" +
+                    "скажи|напомни|что|как|когда|где|сколько|какая|какой|какие|почему|зачем)"
+            ).containsMatchIn(s)
+            if (!newCommand) {
+                val picked = WaCall.resolveChoice(s)
+                if (picked != null) {
+                    WaCall.clearChoice()
+                    return waDial(ctx, picked.name, picked.number, video)
+                }
+                return null
+            }
+            WaCall.clearChoice()
+            return null
+        }
+
         if (SmartCall.hasChoice()) {
             if (Regex("^(?:отмена|отмени|никому|не надо|нет)$").matches(s)) {
                 SmartCall.clearChoice()
@@ -2360,27 +2385,38 @@ object CommandEngine {
             ?: return Outcome("Кому звонить в WhatsApp, сэр? Скажите «позвони по ватсапу Айгуль».")
         if (!hasContacts(ctx)) return contactsNeeded(ctx)
 
-        // имя или прямой номер
+        // прямой номер вместо имени
         val digits = CallMatch.digits(who)
-        val number = if (digits.length >= 5 && digits.length >= who.length - 2) {
-            who
-        } else {
-            val found = SmartCall.search(ctx, who)
-            if (found.isEmpty()) {
-                return Outcome(
-                    "Контакт «$who» не найден, сэр. Скажите «позвони в ватсап +7 701 …» — " +
-                        "так номер возьму напрямую."
-                )
-            }
-            if (found.size > 1) {
-                return Outcome(
-                    "По запросу «$who» несколько контактов, сэр: " +
-                        found.take(4).joinToString(", ") { it.name } +
-                        ". Уточните имя — и я позвоню."
-                )
-            }
-            found[0].number
+        if (digits.length >= 5 && digits.length >= who.length - 2) {
+            return waDial(ctx, who, who, video)
         }
+
+        val found = SmartCall.search(ctx, who)
+        if (found.isEmpty()) {
+            return Outcome(
+                "Контакт «$who» не найден, сэр. Скажите «позвони в ватсап +7 701 …» — " +
+                    "так номер возьму напрямую."
+            )
+        }
+        if (found.size == 1) return waDial(ctx, found[0].name, found[0].number, video)
+
+        // один контакт совпал целиком — переспрашивать не о чем
+        val winner = CallMatch.clearWinner(
+            who, found.map { CallMatch.Candidate(it.name, it.number, it.label) }
+        )
+        if (winner != null) return waDial(ctx, winner.name, winner.number, video)
+
+        // несколько — запоминаем выбор, чтобы ответ «второму»/«Мама 2 номер»
+        // попал сюда, а не в общий разговор
+        WaCall.watchChoice(video, found.map { WaCall.Candidate(it.name, it.number) })
+        return Outcome(
+            "По запросу «$who» несколько контактов, сэр:\n" + WaCall.choicePrompt() +
+                "\nСкажите номер или имя — и я позвоню."
+        )
+    }
+
+    /** Сам звонок в WhatsApp: чат по номеру + автоматическое нажатие кнопки. */
+    private fun waDial(ctx: Context, name: String, number: String, video: Boolean): Outcome {
         val wa = ChatMedia.phoneForWa(number)
             ?: return Outcome("Не разобрал номер «$number» для WhatsApp, сэр (нужен код страны).")
         val pkg = installedWa(ctx)
@@ -2398,9 +2434,9 @@ object CommandEngine {
         val target = if (resolved != null) intent
         else Intent(Intent.ACTION_VIEW, Uri.parse(WaCall.chatLink(wa))).withTask(ctx)
 
-        val name = who.replaceFirstChar { it.uppercase() }
+        val shown = name.replaceFirstChar { it.uppercase() }
         return Outcome(
-            WaCall.speech(name, number, video, auto),
+            WaCall.speech(shown, number, video, auto),
             target,
             endDialog = true,
             async = if (auto) {

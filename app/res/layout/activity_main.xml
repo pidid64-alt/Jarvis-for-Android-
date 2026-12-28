@@ -24,6 +24,22 @@
             android:letterSpacing="0.18"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/btnMenu"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_chip"
+            android:contentDescription="@string/menu"
+            android:gravity="center"
+            android:minWidth="74dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/menu"
+            android:textColor="@color/cyan_bright"
+            android:textSize="12sp"
+            android:letterSpacing="0.12" />
+
         <ImageView
             android:id="@+id/btnWake"
             android:layout_width="42dp"
@@ -53,71 +69,6 @@
         android:text="@string/status_idle"
         android:textColor="@color/cyan_dim"
         android:textSize="13sp" />
-
-    <!-- Разделы: планы, звонки, сеть, анализ экрана -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="4dp">
-
-        <TextView
-            android:id="@+id/btnNavBriefing"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_chip"
-            android:gravity="center"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:text="@string/nav_briefing"
-            android:textColor="@color/cyan_bright"
-            android:textSize="11.5sp" />
-
-        <TextView
-            android:id="@+id/btnNavCalls"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_chip"
-            android:gravity="center"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:text="@string/nav_calls"
-            android:textColor="@color/cyan_bright"
-            android:textSize="11.5sp" />
-
-        <TextView
-            android:id="@+id/btnNavNetwork"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_chip"
-            android:gravity="center"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:text="@string/nav_network"
-            android:textColor="@color/cyan_bright"
-            android:textSize="11.5sp" />
-
-        <TextView
-            android:id="@+id/btnNavScreen"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:background="@drawable/bg_chip"
-            android:gravity="center"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp"
-            android:text="@string/nav_screen"
-            android:textColor="@color/cyan_bright"
-            android:textSize="11.5sp" />
-    </LinearLayout>
 
     <!-- Чат -->
     <ScrollView

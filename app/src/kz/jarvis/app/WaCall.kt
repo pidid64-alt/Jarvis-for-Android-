@@ -130,6 +130,59 @@ object WaCall {
         "Чат открыт, но кнопку «${if (video) "Видеозвонок" else "Звонок"}» не нашёл, сэр. " +
             "Нажмите её сами — она сверху справа."
 
+    // --------------------------------------------------- уточнение контакта
+
+    /** Контакт для уточнения: имя и номер уже найдены в телефонной книге. */
+    data class Candidate(val name: String, val number: String)
+
+    /** Сколько ждём ответа на «кому звонить» — три минуты. */
+    private const val CHOICE_MS = 180_000L
+
+    private var choice: List<Candidate> = emptyList()
+    private var choiceVideo = false
+    private var choiceAt = 0L
+
+    /** Ждём ответа «второму» / «Мама 2 номер»? Больше трёх минут — уже нет. */
+    fun hasChoice(): Boolean {
+        if (choice.isEmpty()) return false
+        if (System.currentTimeMillis() - choiceAt > CHOICE_MS) {
+            clearChoice()
+            return false
+        }
+        return true
+    }
+
+    fun choiceNames(): List<String> = choice.map { it.name }
+
+    /** Звонок задумывался видео? Ответ на уточнение должен повторить это. */
+    fun choiceWasVideo(): Boolean = choiceVideo
+
+    /** Запомнить варианты — следующий ответ станет выбором, а не новым вопросом. */
+    fun watchChoice(video: Boolean, list: List<Candidate>) {
+        choice = list.take(5)
+        choiceVideo = video
+        choiceAt = System.currentTimeMillis()
+    }
+
+    /** Список вариантов для реплики: «1) Мама — +7 …». */
+    fun choicePrompt(): String = choice.mapIndexed { i, c ->
+        "${i + 1}) ${c.name} — ${c.number}"
+    }.joinToString("\n")
+
+    /** Ответ на уточнение: «второму», «2», «Мама 2 номер». null — не разобрали. */
+    fun resolveChoice(said: String): Candidate? {
+        if (choice.isEmpty()) return null
+        val list = choice.map { CallMatch.Candidate(it.name, it.number) }
+        val picked = CallMatch.choose(said, list) ?: return null
+        return choice.firstOrNull { it.number == picked.number }
+    }
+
+    fun clearChoice() {
+        choice = emptyList()
+        choiceVideo = false
+        choiceAt = 0L
+    }
+
     // ------------------------------------------------------------- сессия
 
     @Volatile

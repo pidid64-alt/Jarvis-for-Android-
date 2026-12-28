@@ -17,10 +17,38 @@ object CallMatch {
         s.lowercase(Locale.ROOT).replace('ё', 'е').replace(Regex("[^\\p{L}\\p{N} ]"), " ")
             .replace(Regex("\\s+"), " ").trim()
 
+    /**
+     * Порядковые числительные словами → цифрами. В контактах пишут «Мама 2
+     * номер», а говорят «мама второй номер» — без этого совпадения нет.
+     * Меняем только целые порядковые слова, «пятница» остаётся словом.
+     */
+    private val ORDINALS = listOf(
+        "перв" to "1", "втор" to "2", "трет" to "3", "четверт" to "4", "пят" to "5",
+        "шест" to "6", "седьм" to "7", "восьм" to "8", "девят" to "9", "десят" to "10"
+    )
+    private val ORDINAL_TAIL = Regex(
+        "^(?:ый|ий|ой|ая|яя|ое|ее|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими|ом|ем|" +
+            "ьего|ьему|ьим|ьих|ьей|ья|ье|ью)$"
+    )
+
+    /** Значение порядкового слова: «второй»/«вторая»/«второго» → 2. */
+    fun ordinalValue(token: String): Int? {
+        for ((stem, value) in ORDINALS) {
+            if (!token.startsWith(stem)) continue
+            val tail = token.removePrefix(stem)
+            if (tail.isEmpty() || ORDINAL_TAIL.matches(tail)) return value.toIntOrNull()
+        }
+        return null
+    }
+
+    /** «мама второй номер» → «мама 2 номер». */
+    private fun foldOrdinals(text: String): String =
+        text.split(' ').joinToString(" ") { t -> ordinalValue(t)?.toString() ?: t }
+
     /** Насколько имя [name] похоже на запрос [query]: 0 — не подходит. */
     fun score(query: String, name: String): Int {
-        val q = norm(query)
-        val n = norm(name)
+        val q = foldOrdinals(norm(query))
+        val n = foldOrdinals(norm(name))
         if (q.isEmpty() || n.isEmpty()) return 0
         if (n == q) return 100
         val qTokens = q.split(' ')
@@ -52,6 +80,16 @@ object CallMatch {
     }
 
     fun digits(number: String): String = number.filter { it.isDigit() }
+
+    /**
+     * Один явный победитель: ровно одно имя совпало целиком.
+     * «Мама» при списке «Виолетта Мама Максима, Мама, Мама 2 номер» — это
+     * именно «Мама», переспрашивать не о чем.
+     */
+    fun clearWinner(query: String, list: List<Candidate>): Candidate? {
+        val exact = list.filter { score(query, it.name) >= 100 }
+        return if (exact.size == 1) exact[0] else null
+    }
 
     /**
      * Кого имел в виду пользователь: «второму», «2», «Иван Петров».
