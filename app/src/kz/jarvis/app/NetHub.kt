@@ -702,7 +702,11 @@ object NetHub {
     fun sendVoice(c: Context, deviceId: String, seconds: Int): String {
         val ctx = c.applicationContext
         val peer = NetStore.peer(ctx, deviceId) ?: return "Устройство не найдено, сэр."
-        val clip = VoiceNote.recordClip(seconds) ?: return "Не смог записать голосовое, сэр."
+        AutoLog.add(ctx, "сеть: записываю голосовое для «${peer.name}», $seconds сек")
+        val clip = VoiceNote.recordClip(ctx, seconds) ?: return "Не смог записать голосовое, " +
+            "сэр: микрофон не дал данных. Проверьте разрешение на микрофон — оно нужно и " +
+            "для записи."
+
         if (clip.bytes.size > 400_000) return "Запись слишком большая, сэр."
         val msg = NetProtocol.make(
             NetProtocol.Type.VOICE_MESSAGE, NetStore.deviceId(ctx), deviceId,
@@ -720,15 +724,53 @@ object NetHub {
         )
         val conn = conns[deviceId]
         broadcast(ctx)
-        return if (conn != null && conn.send(msg)) {
-            // размер показываем: по нему видно, что AAC сработал (десятки КБ
-            // вместо сотен)
-            "Передал голосовое «${peer.name}» (${clip.wireSize() / 1024} КБ, " +
+        if (conn != null && conn.send(msg)) {
+            AutoLog.add(ctx, "сеть: голосовое ушло, ${clip.wireSize() / 1024} КБ")
+            return "Передал голосовое «${peer.name}» (${clip.wireSize() / 1024} КБ, " +
                 "${clip.seconds} сек.), сэр."
+        }
+        // Не теряем: голосовое ждёт связи и уходит само, когда узел появится.
+        ensureReconnect(ctx)
+        return if (VoiceNote.stash(ctx, clip, deviceId)) {
+            AutoLog.add(ctx, "сеть: голосовое отложено, узел не на связи")
+            "«${peer.name}» не на связи — голосовое отложил (${clip.wireSize() / 1024} КБ). " +
+                "Отправлю сам, как только узел появится."
         } else {
-            ensureReconnect(ctx)
             "«${peer.name}» не на связи — голосовое не отправлено."
         }
+    }
+
+    /**
+     * Дослать отложенное голосовое, когда устройство снова на связи.
+     * Вызывается после рукопожатия и по кнопке в приложении.
+     */
+    fun flushPendingVoice(c: Context, deviceId: String? = null): String? {
+        val ctx = c.applicationContext
+        val stashed = try { VoiceNote.stashed(ctx) } catch (e: Throwable) { null } ?: return null
+        if (deviceId != null && stashed.deviceId != deviceId) return null
+        val conn = conns[stashed.deviceId] ?: return null
+        val peer = NetStore.peer(ctx, stashed.deviceId) ?: return null
+        val msg = NetProtocol.make(
+            NetProtocol.Type.VOICE_MESSAGE, NetStore.deviceId(ctx), stashed.deviceId,
+            mapOf(
+                NetProtocol.Field.AUDIO to
+                    java.util.Base64.getEncoder().encodeToString(stashed.bytes),
+                NetProtocol.Field.FORMAT to stashed.format,
+                NetProtocol.Field.SECONDS to "${stashed.seconds}",
+                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx)
+            )
+        )
+        if (!conn.send(msg)) return null
+        VoiceNote.clearStash(ctx)
+        NetStore.addOutgoing(
+            ctx,
+            NetStore.StoredMessage(
+                stashed.deviceId, peer.name, "голосовое сообщение", msg.ts, false, msg.type.name
+            )
+        )
+        AutoLog.add(ctx, "сеть: отложенное голосовое ушло «${peer.name}»")
+        broadcast(ctx)
+        return "Отложенное голосовое ушло «${peer.name}», сэр."
     }
 
     /** «Скажи всем джарвисам …» — одно сообщение на все устройства сети. */
@@ -1169,6 +1211,7 @@ object NetHub {
         attemptAt.remove(id)
         backoff[id] = RECONNECT_MIN_MS
         val ctx = appCtx ?: return
+        try { flushPendingVoice(ctx, id) } catch (e: Throwable) { }
         NetStore.updatePeer(ctx, id) {
             // Адрес мог измениться (роутер выдал другой IP) — запоминаем
             // фактический, чтобы следующее переподключение шло сразу в цель.
@@ -1187,17 +1230,21 @@ object NetHub {
         val queued = NetStore.outbox(ctx)
             .filter { it.deviceId == id && !it.incoming && it.at > cutoff }
         if (queued.isNotEmpty()) {
+            var done = 0
             for (m in queued) {
-                conn.send(
+                val ok = conn.send(
                     NetProtocol.make(
                         NetProtocol.Type.TEXT_MESSAGE, NetStore.deviceId(ctx), id,
                         mapOf(NetProtocol.Field.TEXT to m.text,
                             NetProtocol.Field.NAME to Prefs.netDeviceName(ctx))
                     )
                 )
+                if (ok) done++
             }
-            Prefs.setNetQueueFrom(ctx, System.currentTimeMillis())
-            logExchange("повторно отправлено ${queued.size} из очереди для $id")
+            // отметку двигаем только по реально отправленным: иначе
+            // неотправленное считалось бы доставленным и терялось
+            if (done > 0) Prefs.setNetQueueFrom(ctx, System.currentTimeMillis())
+            logExchange("повторно отправлено $done из ${queued.size} очереди для $id")
         }
     }
 

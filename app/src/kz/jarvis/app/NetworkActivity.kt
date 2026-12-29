@@ -115,6 +115,7 @@ class NetworkActivity : Activity() {
             addConnectCard()
             addPeersAndMessages()
             addProbe()
+            addNetLogCard()
             page.addView(Ui.hint(this, NetHub.help()))
             refreshing = false
             return
@@ -477,6 +478,64 @@ class NetworkActivity : Activity() {
                 }.start()
             }
             card.addView(again)
+
+            // --- проверка голосовых без сети: микрофон и кодек
+            val stashed = VoiceNote.stashed(this)
+            if (stashed != null) {
+                val pending = Ui.button(
+                    this,
+                    "Отправить отложенное голосовое (${stashed.bytes.size / 1024} КБ)"
+                )
+                pending.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                pending.setOnClickListener {
+                    pending.isEnabled = false
+                    Thread {
+                        val text = NetHub.flushPendingVoice(applicationContext)
+                            ?: "Узел ещё не на связи — отправлю сам, как только появится."
+                        runOnUiThread {
+                            pending.isEnabled = true
+                            Ui.toast(this, text)
+                            build()
+                        }
+                    }.start()
+                }
+                card.addView(pending)
+            }
+            val micTest = Ui.button(this, "Проверить микрофон и запись")
+            micTest.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            micTest.setOnClickListener {
+                micTest.isEnabled = false
+                micTest.text = "Записываю 2 секунды…"
+                Thread {
+                    val clip = VoiceNote.recordClip(applicationContext, 2)
+                    val text = if (clip == null)
+                        "Микрофон не дал данных: проверьте разрешение на микрофон."
+                    else
+                        "Записал ${clip.bytes.size / 1024} КБ в формате ${clip.format.uppercase()} " +
+                            "(${clip.seconds} сек.). В сеть уйдёт ${clip.wireSize() / 1024} КБ."
+                    val file = clip?.let { VoiceNote.save(applicationContext, it.bytes, "тест", it.ext) }
+                    runOnUiThread {
+                        micTest.isEnabled = true
+                        micTest.text = "Проверить микрофон и запись"
+                        Ui.toast(this, text)
+                        if (file != null) {
+                            val play = Ui.button(this, "Прослушать запись")
+                            play.setOnClickListener { VoiceNote.play(this, file) }
+                            card.addView(play)
+                        }
+                        build()
+                    }
+                }.start()
+            }
+            card.addView(micTest)
+            card.addView(Ui.hint(this, "Если голосовое не уходит — сначала эта проверка: она " +
+                "показывает, работает ли микрофон и кодек, без второго телефона. Всё, что " +
+                "происходит при отправке, пишется в журнал сети."))
+
             card.addView(Ui.dim(this, "Связь восстанавливается сама: раз в 15 секунд, " +
                 "пока приложение открыто хотя бы на одном из телефонов. Кнопка — попытка сразу."))
         }
@@ -495,6 +554,55 @@ class NetworkActivity : Activity() {
                 CalendarStore.timeText(m.at)))
         }
         page.addView(log)
+    }
+
+    /**
+     * Журнал сети: что именно происходило при отправке — и кнопка «Отправить»,
+     * чтобы прислать строки владельцу, а не описывать словами.
+     */
+    private fun addNetLogCard() {
+        AutoLog.attach(this)
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Журнал сети"))
+        val lines = AutoLog.tail(200).lines()
+            .filter { it.contains("сеть:") || it.contains("глобально:") || it.contains("звонок:") }
+        val body = lines.takeLast(40).joinToString("\n")
+            .ifBlank { "(пока пусто: отправок ещё не было)" }
+        card.addView(Ui.hint(this, "Отправки, записи голосовых и подключения. " +
+            "Если что-то не уходит — пришлите эти строки, по ним видно, где встало."))
+        val tv = android.widget.TextView(this).apply {
+            text = body
+            textSize = 11f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(0xFFDFDFDF.toInt())
+            setTextIsSelectable(true)
+        }
+        card.addView(tv)
+        val share = Ui.button(this, "Отправить журнал")
+        share.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        share.setOnClickListener {
+            val full = "Журнал сети Джарвиса (${Updater.localVersion(this)})\n$body"
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Журнал сети Джарвиса")
+                putExtra(Intent.EXTRA_TEXT, full)
+            }
+            try {
+                startActivity(Intent.createChooser(send, "Отправить журнал"))
+            } catch (e: Exception) {
+                try {
+                    val clip = getSystemService(ClipboardManager::class.java)
+                    clip.setPrimaryClip(ClipData.newPlainText("журнал сети", full))
+                    Ui.toast(this, "Скопировал журнал в буфер")
+                } catch (e2: Exception) {
+                    Ui.toast(this, "Не смог отправить журнал")
+                }
+            }
+        }
+        card.addView(share)
+        page.addView(card)
     }
 
     private fun menuPeer(p: NetStore.Peer) {
