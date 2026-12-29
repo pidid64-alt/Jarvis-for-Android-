@@ -86,6 +86,7 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/NetTunnel.kt" \
   "$ROOT/app/src/kz/jarvis/app/VoiceNote.kt" \
   "$ROOT/app/src/kz/jarvis/app/SpeechState.kt" \
+  "$ROOT/app/src/kz/jarvis/app/AutoLog.kt" \
   "$ROOT/app/src/kz/jarvis/app/CrashText.kt" \
   "$ROOT/app/src/kz/jarvis/app/QrCode.kt" \
   "$ROOT/app/src/kz/jarvis/app/VisionPrompt.kt" \

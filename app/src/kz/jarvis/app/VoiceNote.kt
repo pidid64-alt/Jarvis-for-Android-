@@ -41,13 +41,84 @@ object VoiceNote {
 
     /**
      * Записать голосовое: сначала AAC, при неудаче — WAV.
+     *
+     * Каждый шаг пишется в журнал: если у человека «нет отправки», по строкам
+     * видно, где именно встало — микрофон, кодек или сеть.
      */
-    fun recordClip(seconds: Int): Clip? {
+    fun recordClip(c: Context?, seconds: Int): Clip? {
         val dur = seconds.coerceIn(1, MAX_SECONDS)
+        val startedAt = System.currentTimeMillis()
         val aac = try { recordAac(dur) } catch (e: Throwable) { null }
-        if (aac != null && aac.size > 200) return Clip(aac, "aac", "aac", dur)
-        val wav = recordWav(dur) ?: return null
+        if (aac != null && aac.size > 200) {
+            note(c, "запись: AAC, ${aac.size / 1024} КБ за ${System.currentTimeMillis() - startedAt} мс")
+            return Clip(aac, "aac", "aac", dur)
+        }
+        note(c, "запись: AAC не вышел за ${System.currentTimeMillis() - startedAt} мс, пробую WAV")
+        val wav = recordWav(dur)
+        if (wav == null) {
+            note(c, "запись: микрофон не дал данных (разрешение или занят)")
+            return null
+        }
+        note(c, "запись: WAV, ${wav.size / 1024} КБ")
         return Clip(wav, "wav", "wav", dur)
+    }
+
+    private fun note(c: Context?, line: String) {
+        if (c == null) return
+        try { AutoLog.add(c, "сеть: $line") } catch (e: Throwable) { }
+    }
+
+    // ------------------------------------------------- отложенное голосовое
+
+    /** Голосовое, которое не удалось отправить: лежит и ждёт связи. */
+    data class Stashed(val bytes: ByteArray, val format: String, val deviceId: String, val seconds: Int)
+
+    private const val STASH_FILE = "pending_voice.bin"
+
+    /** Отложить голосовое до появления связи (файл + сведения). */
+    fun stash(c: Context, clip: Clip, deviceId: String): Boolean = try {
+        java.io.File(c.filesDir, STASH_FILE).writeBytes(clip.bytes)
+        c.getSharedPreferences("jarvis_voice_stash", Context.MODE_PRIVATE).edit()
+            .putString("fmt", clip.format)
+            .putString("dev", deviceId)
+            .putInt("sec", clip.seconds)
+            .apply()
+        note(c, "голосовое отложено до связи с $deviceId (${clip.bytes.size / 1024} КБ)")
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Что лежит отложенным (null — ничего). */
+    fun stashed(c: Context): Stashed? {
+        return try {
+            val file = java.io.File(c.filesDir, STASH_FILE)
+            if (!file.exists() || file.length() < 100) {
+                null
+            } else {
+                val sp = c.getSharedPreferences("jarvis_voice_stash", Context.MODE_PRIVATE)
+                val dev = sp.getString("dev", "").orEmpty()
+                if (dev.isBlank()) {
+                    null
+                } else {
+                    Stashed(
+                        file.readBytes(),
+                        sp.getString("fmt", "wav") ?: "wav",
+                        dev,
+                        sp.getInt("sec", 5)
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun clearStash(c: Context) {
+        try { java.io.File(c.filesDir, STASH_FILE).delete() } catch (e: Exception) { }
+        try {
+            c.getSharedPreferences("jarvis_voice_stash", Context.MODE_PRIVATE).edit().clear().apply()
+        } catch (e: Exception) { }
     }
 
     /**
