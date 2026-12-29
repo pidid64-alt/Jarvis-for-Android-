@@ -130,8 +130,9 @@ class NetworkActivity : Activity() {
                 if (Prefs.netGlobal(this)) " · внешний" else ""
         }))
         node.addView(Ui.dim(this, if (Prefs.netGlobal(this)) {
-            "Глобальное подключение: в приглашении внешний адрес. Нужен проброс порта " +
-                "или «белый» IP — иначе снаружи не достучаться. Шифрование то же: AES-256-GCM."
+            "Глобальное подключение: в приглашении внешний адрес. Проброс порта нужен только " +
+                "если нет туннеля — с Tailscale/WireGuard роутер трогать не надо. " +
+                "Шифрование то же: AES-256-GCM."
         } else {
             "Соединение внутри локальной сети. Все сообщения шифруются. " +
                 "Чтобы подключаться из интернета — включите «Глобальное подключение»."
@@ -155,7 +156,54 @@ class NetworkActivity : Activity() {
                 build()
             }
         }
-        val upnpBtn = Ui.button(this, "Открыть порт на роутере")
+        // --- защищённый туннель: роутер трогать не нужно
+        val tunnelCard = Ui.card(this)
+        tunnelCard.addView(Ui.title(this, "Через защищённый туннель (без роутера)"))
+        val tun = NetTunnel.current()
+        tunnelCard.addView(Ui.body(this, if (tun == null)
+            "Туннель не найден."
+        else
+            "${NetTunnel.label(tun.ifName)}: ${tun.ip} — этот адрес Джарвис положит в приглашение."
+        ))
+        tunnelCard.addView(Ui.hint(this, NetTunnel.explain()))
+        val useTun = Ui.button(
+            this,
+            if (Prefs.netTunnel(this)) "Туннель: вкл ✓" else "Туннель: выкл"
+        )
+        useTun.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        useTun.setOnClickListener {
+            Prefs.setNetTunnel(this, !Prefs.netTunnel(this))
+            build()
+        }
+        tunnelCard.addView(useTun)
+        val tunRow = Ui.buttonRow(this)
+        val installTun = Ui.button(this, "Поставить Tailscale", filled = true)
+        installTun.setOnClickListener {
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse(NetTunnel.TAILSCALE_MARKET))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Exception) {
+                try {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(NetTunnel.TAILSCALE_WEB))
+                    )
+                } catch (e2: Exception) {
+                    Ui.toast(this, "Нет браузера и Play Market")
+                }
+            }
+        }
+        val checkTun = Ui.button(this, "Проверить туннель")
+        checkTun.setOnClickListener { Ui.toast(this, NetTunnel.speech()) }
+        tunRow.addView(installTun)
+        tunRow.addView(checkTun)
+        tunnelCard.addView(tunRow)
+        page.addView(tunnelCard)
+
+        val upnpBtn = Ui.button(this, "Открыть порт на роутере (UPnP)")
         upnpBtn.setOnClickListener {
             if (!Prefs.netGlobal(this)) {
                 Prefs.setNetGlobal(this, true)
@@ -172,7 +220,7 @@ class NetworkActivity : Activity() {
                 }
                 runOnUiThread {
                     upnpBtn.isEnabled = true
-                    upnpBtn.text = "Открыть порт на роутере"
+                    upnpBtn.text = "Открыть порт на роутере (UPnP)"
                     Ui.toast(this, text.ifBlank { "Проброс не нужен или выключен" })
                     build()
                 }

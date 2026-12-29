@@ -1,8 +1,8 @@
 {
-  "version": "3.6.0",
-  "name": "Джарвис 3.6.0",
-  "notes": "3.6.0: глобальная сеть Джарвисов — порт на роутере открывается сам по UPnP, продлевается каждые 20 минут, приглашение с внешним адресом, честные причины отказа",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.0.apk",
-  "size": 2603934,
+  "version": "3.6.1",
+  "name": "Джарвис 3.6.1",
+  "notes": "3.6.1: сеть через защищённый туннель — Tailscale/WireGuard/ZeroTier, адрес туннеля в приглашении, роутер и UPnP по умолчанию не трогаем",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.1.apk",
+  "size": 2608030,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

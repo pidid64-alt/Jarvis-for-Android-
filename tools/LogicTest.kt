@@ -20,6 +20,7 @@ import kz.jarvis.app.WaCall
 import kz.jarvis.app.WaCallIncoming
 import kz.jarvis.app.NetSpeech
 import kz.jarvis.app.NetUpnp
+import kz.jarvis.app.NetTunnel
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1933,6 +1934,42 @@ fun main() {
         check("IPv4 проверка", true, NetUpnp.looksLikeIp("8.8.8.8"))
         check("IPv6 проверка", true, NetUpnp.looksLikeIp("2a00:1450:4001:80f::200e"))
         check("страница вместо адреса", false, NetUpnp.looksLikeIp("<html>error</html>"))
+    }
+
+    println("== Сеть через туннель: роутер не трогаем ==")
+    run {
+        check("Tailscale-адрес", true, NetTunnel.isTailscale("100.101.102.103"))
+        check("100.128 — уже не Tailscale", false, NetTunnel.isTailscale("100.128.0.1"))
+        check("домашний адрес", true, NetTunnel.isLan("192.168.1.42"))
+        check("интерфейс tailscale0 — туннель", NetTunnel.Kind.TUNNEL,
+            NetTunnel.kindOf("tailscale0", "100.101.1.5"))
+        check("WireGuard по имени — туннель", NetTunnel.Kind.TUNNEL,
+            NetTunnel.kindOf("wg0", "10.7.0.2"))
+        check("ZeroTier по имени — туннель", NetTunnel.Kind.TUNNEL,
+            NetTunnel.kindOf("ztabcdef", "10.144.0.9"))
+        check("100.x без имени — туннель", NetTunnel.Kind.TUNNEL,
+            NetTunnel.kindOf("eth0", "100.70.0.1"))
+        check("wlan0 — домашняя сеть", NetTunnel.Kind.LAN,
+            NetTunnel.kindOf("wlan0", "192.168.0.15"))
+        check("публичный адрес — прочее", NetTunnel.Kind.OTHER,
+            NetTunnel.kindOf("wlan0", "203.0.113.9"))
+        check("имя туннеля: Tailscale", "Tailscale", NetTunnel.label("tailscale0"))
+        check("имя туннеля: WireGuard", "WireGuard", NetTunnel.label("wg0"))
+        check("имя туннеля: общий VPN", "VPN", NetTunnel.label("tun0"))
+
+        val items = listOf(
+            NetTunnel.Item("wlan0", "192.168.0.15", NetTunnel.Kind.LAN),
+            NetTunnel.Item("tailscale0", "100.101.1.5", NetTunnel.Kind.TUNNEL),
+            NetTunnel.Item("rmnet0", "10.1.2.3", NetTunnel.Kind.LAN)
+        )
+        check("для приглашения берём туннель", "100.101.1.5", NetTunnel.best(items)?.ip)
+        check("без туннеля — домашняя сеть", "192.168.0.15",
+            NetTunnel.best(items.filter { it.kind != NetTunnel.Kind.TUNNEL })?.ip)
+        check("пустой список — ничего", null, NetTunnel.best(emptyList()))
+        check("объяснение про роутер", true, NetTunnel.explain().contains("Роутер трогать"))
+        check("объяснение называет Tailscale", true, NetTunnel.explain().contains("Tailscale"))
+        check("объяснение про cloudflared", true,
+            NetTunnel.explain().contains("cloudflared"))
     }
 
     println("")

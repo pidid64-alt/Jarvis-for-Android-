@@ -392,6 +392,7 @@ object CommandEngine {
             • звонят в WhatsApp: «ответить», «отклони», «положи звонок» — трубку беру сам
             • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
             • «глобальная сеть», «открой порт на роутере» — подключение из интернета
+            • «через туннель», «tailscale» — сеть без проброса порта (роутер не трогаем)
             • «на втором телефоне включи фонарик», «по сети будильник на 7:30»
             • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
             • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
@@ -2031,6 +2032,37 @@ object CommandEngine {
         val mentionsNet = Regex("сеть джарвис|джарвис сеть|сеть джарвисов|джарвисов сеть")
             .containsMatchIn(s)
 
+        // Туннель: «через туннель», «tailscale», «не трогай роутер».
+        // Отвечаем раньше глобального подключения: это другой способ.
+        val tunnelAsk = Regex("туннел|tailscale|тейлскейл|wireguard|вайргард|zerotier|меш|mesh")
+            .containsMatchIn(s) ||
+            (Regex("впн|vpn|не трогай роутер|без роутера").containsMatchIn(s) &&
+                (mentionsNet || Regex("сеть|джарвис|подключ").containsMatchIn(s)))
+        if (tunnelAsk) {
+            if (Regex("выключи|отключи|не надо|не используй").containsMatchIn(s)) {
+                Prefs.setNetTunnel(ctx, false)
+                return Outcome("Хорошо, сэр: туннель в приглашениях не использую.")
+            }
+            Prefs.setNetTunnel(ctx, true)
+            if (Regex("как|что|объясни|расскажи|почему").containsMatchIn(s) &&
+                !Regex("включи|поставь|проверь|настрой").containsMatchIn(s)
+            ) {
+                return Outcome(NetTunnel.explain())
+            }
+            if (Regex("проверь|видишь|есть").containsMatchIn(s)) {
+                return Outcome(NetTunnel.speech())
+            }
+            return Outcome(
+                NetTunnel.speech() + " Если туннеля нет — " + NetTunnel.explain(),
+                launch = try {
+                    Intent(Intent.ACTION_VIEW, Uri.parse(NetTunnel.TAILSCALE_MARKET))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                } catch (e: Exception) {
+                    null
+                }
+            )
+        }
+
         // Глобальное подключение: «открой порт», «глобальная сеть», «адрес из интернета»
         val globalAsk = Regex(
             "глобальн|из интернета|через интернет|внешн(ий|яя|ее) (адрес|сеть)|" +
@@ -2046,6 +2078,15 @@ object CommandEngine {
             }
             Prefs.setNetGlobal(ctx, true)
             Prefs.setNetUpnp(ctx, true)
+            // если туннель уже есть — проброс роутера не нужен, говорим об этом
+            val tunnel = if (Prefs.netTunnel(ctx)) NetTunnel.current() else null
+            if (tunnel != null) {
+                return Outcome(
+                    "Проброс роутера не нужен, сэр: вижу ${NetTunnel.label(tunnel.ifName)} " +
+                        "с адресом ${tunnel.ip} — сеть пойдёт через туннель. " +
+                        "Приглашение уже с этим адресом."
+                )
+            }
             return Outcome(
                 "Открываю порт на роутере для глобальной сети, сэр. Это несколько секунд.",
                 async = { c, cb ->
