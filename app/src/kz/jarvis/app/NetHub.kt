@@ -68,6 +68,16 @@ object NetHub {
     private val replay = NetProtocol.ReplayGuard(512)
 
     /**
+     * Когда сеть поднялась в этом процессе. Первые секунды после запуска
+     * голосом ничего не объявляем: второй телефон как раз досылает очередь,
+     * и раньше это читалось вслух как журнал.
+     */
+    @Volatile private var startedAt = 0L
+
+    /** Молчание после запуска: очередь успевает прийти и не озвучивается. */
+    private const val STARTUP_QUIET_MS = 15_000L
+
+    /**
      * Журнал последних обменов с сетью: что отправили, что пришло в ответ.
      * Нужен, чтобы на экране «Сеть Джарвисов» было видно, доходит ли команда до
      * второго телефона и что он отвечает — без догадок.
@@ -107,6 +117,7 @@ object NetHub {
     fun start(c: Context): String {
         val ctx = c.applicationContext
         appCtx = ctx
+        if (startedAt == 0L) startedAt = System.currentTimeMillis()
         Prefs.setNetEnabled(ctx, true)
         val already = server != null
         if (!already) {
@@ -646,6 +657,43 @@ object NetHub {
         return "Передал всем: $clean (доставлено $sent, отложено $queued)."
     }
 
+    /** Когда Джарвис последний раз объявлял сообщение из сети. */
+    private val spokenAt = ArrayList<Long>()
+
+    /**
+     * Объявить входящее голосом — но не журнал целиком.
+     *
+     * Пачка сообщений после переподключения раньше читалась подряд, как
+     * журнал. Теперь [NetSpeech] решает: повтор — молчим, чаще чем раз в
+     * 4 секунды — молчим, больше трёх за минуту — молчим. Всё это остаётся
+     * в уведомлении и в «Сообщениях».
+     */
+    private fun announceIncoming(ctx: Context, peerName: String, text: String) {
+        val now = System.currentTimeMillis()
+        if (BriefingParse.inQuiet(now, Prefs.quiet(ctx))) return
+        if (startedAt > 0 && now - startedAt < STARTUP_QUIET_MS) {
+            logExchange("$peerName: без озвучки (сразу после запуска) — ${text.take(40)}")
+            return
+        }
+        val decision = synchronized(spokenAt) {
+            val d = NetSpeech.decide(now, spokenAt.toList(), duplicate = false)
+            if (d.speak) {
+                spokenAt.add(now)
+                while (spokenAt.isNotEmpty() && now - spokenAt.first() > NetSpeech.WINDOW_MS * 2) {
+                    spokenAt.removeAt(0)
+                }
+            }
+            d
+        }
+        if (!decision.speak) {
+            logExchange("$peerName: без озвучки (${decision.reason}) — ${text.take(40)}")
+            return
+        }
+        try {
+            Speaker.once(ctx, NetProtocol.incomingSpeech(peerName, text))
+        } catch (e: Throwable) { }
+    }
+
     /** Кому отвечать по «ответь второму джарвису …» — последний, кто писал. */
     fun lastIncomingPeer(c: Context): NetStore.Peer? {
         val last = NetStore.inbox(c).maxByOrNull { it.at } ?: return null
@@ -1030,8 +1078,13 @@ object NetHub {
             )
         }
         broadcast(ctx)
-        // отложенные сообщения
-        val queued = NetStore.outbox(ctx).filter { it.deviceId == id && !it.incoming }
+        // Отложенные сообщения — только новые. Раньше здесь пересылалась вся
+        // очередь целиком, и после каждого перезапуска второй телефон получал
+        // её заново и зачитывал вслух как журнал («передаёт голосовое
+        // сообщение», и так по всему списку).
+        val cutoff = Prefs.netQueueFrom(ctx)
+        val queued = NetStore.outbox(ctx)
+            .filter { it.deviceId == id && !it.incoming && it.at > cutoff }
         if (queued.isNotEmpty()) {
             for (m in queued) {
                 conn.send(
@@ -1042,6 +1095,8 @@ object NetHub {
                     )
                 )
             }
+            Prefs.setNetQueueFrom(ctx, System.currentTimeMillis())
+            logExchange("повторно отправлено ${queued.size} из очереди для $id")
         }
     }
 
@@ -1071,6 +1126,13 @@ object NetHub {
                     }
                     return
                 }
+                if (NetStore.duplicateIncoming(ctx, msg.from, text)) {
+                    // очередь после перезапуска: это уже было — второй раз не
+                    // говорим и в «Сообщения» не пишем
+                    logExchange("$peerName ↺ повтор, пропустил: ${text.take(40)}")
+                    broadcast(ctx)
+                    return
+                }
                 NetStore.addIncoming(
                     ctx,
                     NetStore.StoredMessage(msg.from, peerName, text, msg.ts, true, msg.type.name)
@@ -1096,9 +1158,7 @@ object NetHub {
                     return
                 }
                 Notify.networkMessage(ctx, peerName, "$peerName: $text")
-                if (!BriefingParse.inQuiet(System.currentTimeMillis(), Prefs.quiet(ctx))) {
-                    Speaker.once(ctx, NetProtocol.incomingSpeech(peerName, text))
-                }
+                announceIncoming(ctx, peerName, text)
                 broadcast(ctx)
             }
 
@@ -1110,6 +1170,11 @@ object NetHub {
                     null
                 }
                 val text = "голосовое сообщение, $seconds сек."
+                if (NetStore.duplicateIncoming(ctx, msg.from, text)) {
+                    logExchange("$peerName ↺ повтор голосового, пропустил")
+                    broadcast(ctx)
+                    return
+                }
                 NetStore.addIncoming(
                     ctx, NetStore.StoredMessage(msg.from, peerName, text, msg.ts, true, msg.type.name)
                 )

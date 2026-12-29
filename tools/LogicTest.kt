@@ -18,6 +18,7 @@ import kz.jarvis.app.Fare
 import kz.jarvis.app.FarePilot
 import kz.jarvis.app.WaCall
 import kz.jarvis.app.WaCallIncoming
+import kz.jarvis.app.NetSpeech
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1847,6 +1848,35 @@ fun main() {
         WaCallIncoming.announce("").contains("неизвестный"))
     check("просьба без службы честная", true,
         WaCallIncoming.needServiceSpeech().contains("спец"))
+
+    println("== Сеть: журнал не читаем вслух ==")
+    run {
+        val now = 1_000_000L
+        check("первое сообщение объявляем", true,
+            NetSpeech.decide(now, emptyList(), false).speak)
+        check("повтор не объявляем", false,
+            NetSpeech.decide(now, emptyList(), true).speak)
+        check("пачка — молчим", false,
+            NetSpeech.decide(now, listOf(now - 1_000), false).speak)
+        check("пачка отмечена как «слишком часто»", "слишком часто",
+            NetSpeech.decide(now, listOf(now - 1_000), false).reason)
+        check("через пять секунд — можно", true,
+            NetSpeech.decide(now, listOf(now - 5_000), false).speak)
+        check("четвёртое за минуту — молчим", false,
+            NetSpeech.decide(
+                now, listOf(now - 50_000, now - 40_000, now - 30_000), false
+            ).speak)
+        check("старые объявления окно не держат", true,
+            NetSpeech.decide(
+                now, listOf(now - 300_000, now - 290_000, now - 280_000), false
+            ).speak)
+        check("будущее в списке не мешает", true,
+            NetSpeech.decide(now, listOf(now + 5_000), false).speak)
+        check("пачка в журнале подписана", true,
+            NetSpeech.heldSpeech(3).contains("3"))
+        check("пустая пачка — пустая строка", "", NetSpeech.heldSpeech(0))
+        check("окно повтора — десять минут", 600_000L, NetSpeech.DUPLICATE_MS)
+    }
 
     println("")
     println("пройдено: $passed, провалено: $failed")

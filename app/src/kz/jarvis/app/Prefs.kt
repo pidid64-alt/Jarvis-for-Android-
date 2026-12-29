@@ -86,6 +86,9 @@ object Prefs {
 
     /** Объявлять входящие звонки WhatsApp (по умолчанию включено). */
     private const val K_CALL_ANNOUNCE = "call_announce"
+
+    /** Отметка «очередь сети переслана до этого времени». */
+    private const val K_NET_QUEUE_FROM = "net_queue_from"
     private const val K_FARE_APP = "fare_app"
     private const val K_FARE_CODE = "fare_code"
     private const val K_FARE_ROUTE = "fare_route"
@@ -526,6 +529,18 @@ object Prefs {
     fun setNetEnabled(c: Context, v: Boolean) = sp(c).edit().putBoolean(K_NET_ENABLED, v).apply()
 
     /** Имя этого устройства в сети («Телефон Алекса»). */
+    /**
+     * До какого времени очередь сети уже переслана.
+     *
+     * После перезапуска второй телефон заново присылал всю очередь — и
+     * Джарвис зачитывал её как журнал. Теперь пересылаем только то, что
+     * появилось позже этой отметки.
+     */
+    fun netQueueFrom(c: Context): Long = sp(c).getLong(K_NET_QUEUE_FROM, 0L)
+
+    fun setNetQueueFrom(c: Context, at: Long) =
+        sp(c).edit().putLong(K_NET_QUEUE_FROM, at).apply()
+
     fun netDeviceName(c: Context): String =
         sp(c).getString(K_NET_NAME, "").orEmpty().ifBlank { android.os.Build.MODEL ?: "Джарвис" }
 
