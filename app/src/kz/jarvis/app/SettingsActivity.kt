@@ -1398,10 +1398,29 @@ class SettingsActivity : Activity() {
             addView(tv)
             setPadding(pad, pad / 3, pad, pad / 3)
         }
+        val full = "Журнал оплаты Джарвиса (версия ${Updater.localVersion(this)})\n$body"
         android.app.AlertDialog.Builder(this)
             .setTitle("Журнал оплаты")
             .setView(sv)
             .setPositiveButton("Закрыть", null)
+            .setNeutralButton("Отправить") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Журнал оплаты Джарвиса")
+                    putExtra(Intent.EXTRA_TEXT, full)
+                }
+                try {
+                    startActivity(Intent.createChooser(send, "Отправить журнал"))
+                } catch (e: Exception) {
+                    val cb = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    try {
+                        cb?.setPrimaryClip(android.content.ClipData.newPlainText("журнал", full))
+                        Toast.makeText(this, "Скопировал журнал в буфер", Toast.LENGTH_LONG).show()
+                    } catch (e2: Exception) {
+                        Toast.makeText(this, "Не смог отправить журнал", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
             .show()
     }
 

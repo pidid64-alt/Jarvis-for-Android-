@@ -1,6 +1,7 @@
 package kz.jarvis.app
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.os.SystemClock
@@ -21,6 +22,26 @@ import android.os.PowerManager
 class AutoSendService : AccessibilityService() {
     private var lastScreenReview = 0L
     private var lastScreenText = ""
+
+    /**
+     * Свой такт для оплаты.
+     *
+     * Приложения на Compose и «нарисованных» экранах молчат: после первого
+     * нажатия события о смене содержимого могут не приходить, и служба,
+     * которая ждёт только их, просто стоит. Поэтому во время сессии
+     * «оплати проезд» раз в 400 мс сами смотрим экран — независимо от того,
+     * прислал ли Android событие.
+     */
+    private val pilotHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val pilotTick = object : Runnable {
+        override fun run() {
+            try {
+                FarePilotRunner.tick(this@AutoSendService)
+            } catch (e: Throwable) { }
+            pilotHandler.postDelayed(this, TICK_MS)
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
@@ -48,6 +69,43 @@ class AutoSendService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         Hands.bind(this)
+        applyFlags()
+        // такт оплаты: пока сессии нет, tick сразу выходит
+        pilotHandler.removeCallbacks(pilotTick)
+        pilotHandler.postDelayed(pilotTick, TICK_MS)
+    }
+
+    /**
+     * Флаги и типы событий ставим ещё и в рантайме.
+     *
+     * В XML они уже прописаны, но Android применяет настройки службы в момент
+     * включения галочки: у человека, который обновил приложение, в системе
+     * мог остаться старый набор — без [FLAG_INCLUDE_NOT_IMPORTANT_VIEWS]
+     * кнопки Compose-экранов в дерево не попадают вовсе. Здесь мы
+     * досдвигаем их сами (права службы это позволяют) и пишем итог в журнал,
+     * чтобы «Журнал оплаты» показывал, с какими флагами она работает.
+     */
+    private fun applyFlags() {
+        try {
+            val info = serviceInfo ?: return
+            info.flags = info.flags or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            info.eventTypes = info.eventTypes or
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED or
+                AccessibilityEvent.TYPE_VIEW_CLICKED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
+            info.notificationTimeout = 100
+            serviceInfo = info
+            AutoLog.add(
+                this,
+                "оплата: служба готова, флаги ${info.flags}, события ${info.eventTypes}"
+            )
+        } catch (e: Throwable) {
+            AutoLog.add(this, "оплата: флаги не применились: ${e.message?.take(40)}")
+        }
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
@@ -56,11 +114,17 @@ class AutoSendService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        pilotHandler.removeCallbacks(pilotTick)
         Hands.unbind(this)
         super.onDestroy()
     }
 
     override fun onInterrupt() {}
+
+    private companion object {
+        /** Как часто Джарвис сам смотрит на экран во время оплаты. */
+        const val TICK_MS = 400L
+    }
 
     /** Опциональный режим: не снимает скриншоты, а читает только доступный текст UI. */
     private fun maybeDiscussScreen() {

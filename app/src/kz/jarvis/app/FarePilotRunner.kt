@@ -39,6 +39,27 @@ object FarePilotRunner {
     private var stageAt = 0L
     private var swipes = 0
 
+    /** Почему не вышло — эту причину слышит человек. */
+    private var reason = ""
+
+    /**
+     * Свой такт из службы (раз в 400 мс), независимо от событий Android:
+     * на «нарисованных» экранах событий после нажатия может не быть вовсе.
+     */
+    fun tick(service: AccessibilityService) {
+        if (!FarePilot.active) return
+        if (FarePilot.session != seenSession) {
+            // новая сессия стартует и без события смены окна
+            try {
+                onEvent(service, FarePilot.targetPackage)
+            } catch (e: Throwable) { }
+            return
+        }
+        try {
+            onEvent(service, FarePilot.targetPackage)
+        } catch (e: Throwable) { }
+    }
+
     /** Точка входа: вызывается из службы на каждое событие нужного окна. */
     fun onEvent(service: AccessibilityService, pkg: String) {
         if (!FarePilot.active) return
@@ -53,6 +74,7 @@ object FarePilotRunner {
             stage = FarePilot.Stage.FIND_PAYMENT
             stageAt = 0L
             swipes = 0
+            reason = ""
             clicked.clear()
             log(service, "начал: пакет $pkg, номер ${FarePilot.code}")
         }
@@ -83,6 +105,8 @@ object FarePilotRunner {
             walk(root, nodes, 0)
         }
         if (nodes.isEmpty()) {
+            reason = "нет окон"
+            logEmpty(service)
             retry(service)
             return
         }
@@ -136,6 +160,28 @@ object FarePilotRunner {
                     log(service, "мешает системный запрос разрешения")
                     say(service, "Avtobys просит разрешение — разрешите один раз, и повторите «оплати проезд».")
                     finish(service, false)
+                } else if (stage == FarePilot.Stage.FIND_PAYMENT &&
+                    clicked["вкладка"] == null &&
+                    FarePilot.blindPaymentTab(texts, waited) &&
+                    isForeground(service)
+                ) {
+                    // Вкладки нарисованы картинками: текста «Оплата» в дереве
+                    // нет. «Оплата» — третья из пяти вкладок, то есть центр
+                    // нижней панели. Вкладки деньги не двигают.
+                    val metrics = service.resources.displayMetrics
+                    val x = FarePilot.bottomTabX(metrics.widthPixels)
+                    val y = (metrics.heightPixels * 0.955f).toInt()
+                    log(service, "текста «Оплата» нет — жму центр нижней панели ($x, $y)")
+                    if (tap(service, x, y)) {
+                        clicked["вкладка"] = 1
+                        actions++
+                        stage = FarePilot.Stage.FIND_NUMBER
+                        stageAt = SystemClock.elapsedRealtime()
+                        nextAt = stageAt + FarePilot.STEP_DELAY_MS * 2
+                    } else {
+                        reason = "нет кнопки"
+                        retry(service)
+                    }
                 } else if (stage == FarePilot.Stage.FIND_NUMBER && hasChipAnchors(nodes)) {
                     // «Номер» в дереве нет, но соседние кнопки видны — жмём по месту
                     tapNumberByLayout(service, nodes)
@@ -151,6 +197,42 @@ object FarePilotRunner {
                 }
             }
         }
+    }
+
+    /** На переднем плане приложение оплаты? */
+    private fun isForeground(service: AccessibilityService): Boolean = try {
+        val root = service.rootInActiveWindow
+        root?.packageName?.toString() == FarePilot.targetPackage
+    } catch (e: Throwable) {
+        false
+    }
+
+    private var lastEmptyLog = 0L
+
+    /** Диагностика: окон приложения оплаты не видно вообще (служба, фокус, заставка). */
+    private fun logEmpty(service: AccessibilityService) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastEmptyLog < 3_000) return
+        lastEmptyLog = now
+        val windows = try {
+            service.windows.joinToString(", ") { w ->
+                val pkg = try { w.root?.packageName?.toString() } catch (e: Throwable) { "?" }
+                try {
+                    val b = android.graphics.Rect()
+                    w.root?.getBoundsInScreen(b)
+                    "$pkg ${b.width()}x${b.height()}"
+                } catch (e: Throwable) {
+                    pkg ?: "?"
+                }
+            }
+        } catch (e: Throwable) {
+            "нет доступа к windows: ${e.message?.take(40)}"
+        }
+        log(
+            service,
+            "не вижу окон ${FarePilot.targetPackage} (окон всего: ${windows.ifBlank { "ноль" }}), " +
+                "стадия $stage"
+        )
     }
 
     /** Видны ли соседние кнопки «QR» / «Bluetooth» / «NFC». */
@@ -190,8 +272,12 @@ object FarePilotRunner {
             }
         } catch (e: Throwable) { }
         if (out.isEmpty()) {
+            // Чужое окно не читаем и не жмём: только если на переднем плане
+            // именно приложение оплаты (иначе такт службы мог бы нажать
+            // что-нибудь в другом приложении).
             val active = try { service.rootInActiveWindow } catch (e: Throwable) { null }
-            if (active != null) out.add(active)
+            val pkg = try { active?.packageName?.toString() } catch (e: Throwable) { null }
+            if (active != null && pkg == FarePilot.targetPackage) out.add(active)
         }
         return out
     }
@@ -281,7 +367,7 @@ object FarePilotRunner {
             log(service, "«$target» уже нажимал — второй раз не жму")
             return true
         }
-        if (click(node)) {
+        if (click(service, node)) {
             clicked[target] = times + 1
             actions++
             stage = FarePilot.after(if (target == "Номер") FarePilot.Step.OPEN_NUMBER else FarePilot.Step.OPEN_PAYMENT)
@@ -384,6 +470,7 @@ object FarePilotRunner {
     }
 
     private fun giveUp(service: AccessibilityService, why: String) {
+        if (reason.isBlank()) reason = "нет кнопки"
         log(service, "стоп: $why")
         finish(service, false)
     }
@@ -397,22 +484,52 @@ object FarePilotRunner {
         }
     }
 
-    private fun click(node: AccessibilityNodeInfo): Boolean {
+    /**
+     * Нажать узел.
+     *
+     * Сначала — обычное ACTION_CLICK по ближайшему кликабельному предку.
+     * Если его нет или он не сработал (кастомный/Compose-экран, вкладка без
+     * обработчика доступности), жмём пальцем по центру прямоугольника узла:
+     * для человека это то же самое нажатие, только через жест службы.
+     */
+    private fun click(service: AccessibilityService, node: AccessibilityNodeInfo): Boolean {
         var current: AccessibilityNodeInfo? = node
         var depth = 0
         while (current != null && depth < 6) {
             val clickable = try { current.isClickable } catch (e: Throwable) { false }
             if (clickable) {
-                return try {
+                val ok = try {
                     current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 } catch (e: Throwable) {
                     false
                 }
+                if (ok) return true
+                if (tapCenterOf(service, current)) {
+                    log(service, "ACTION_CLICK не сработал — нажал жестом по центру")
+                    return true
+                }
+                return false
             }
             current = try { current.parent } catch (e: Throwable) { null }
             depth++
         }
+        if (tapCenterOf(service, node)) {
+            log(service, "кликабельного предка нет — нажал жестом по центру узла")
+            return true
+        }
         return false
+    }
+
+    /** Нажатие по центру прямоугольника узла. */
+    private fun tapCenterOf(service: AccessibilityService, node: AccessibilityNodeInfo): Boolean {
+        val rect = android.graphics.Rect()
+        try {
+            node.getBoundsInScreen(rect)
+        } catch (e: Throwable) {
+            return false
+        }
+        if (rect.width() <= 0 || rect.height() <= 0) return false
+        return tap(service, rect.centerX(), rect.centerY())
     }
 
     /** Вписать номер в поле: фокус + ACTION_SET_TEXT (работает без клавиатуры). */
@@ -451,7 +568,11 @@ object FarePilotRunner {
         finished = true
         log(service, if (filled) "готово: номер в поле" else "не вышло: $stage")
         FarePilot.stop()
-        val text = if (filled) FarePilot.filledSpeech(FarePilot.lastCode) else FarePilot.failedSpeech()
+        val text = if (filled) {
+            FarePilot.filledSpeech(FarePilot.lastCode)
+        } else {
+            FarePilot.failedSpeech(reason)
+        }
         try {
             if (Prefs.ttsOn(service)) Speaker.once(service.applicationContext, text)
         } catch (e: Throwable) { }

@@ -350,19 +350,37 @@ class FareActivity : Activity() {
         }
         // Руки Джарвиса: если служба спец. возможностей включена — сам зайду в
         // «Оплата» → «Номер» и впишу цифры. Подтверждение остаётся человеку.
-        val auto = Prefs.fareAutofill(this) && AutoSend.enabled(this)
+        // Если служба выключена, честно говорим об этом: раньше Джарвис бодро
+        // обещал «сам нажму», а кнопки не нажимались — и это выглядело как
+        // поломка.
+        val autofillOn = Prefs.fareAutofill(this)
+        val handsOn = AutoSend.enabled(this)
+        val auto = autofillOn && handsOn
         if (auto) FarePilot.start(app, value)
 
         setState(
-            if (auto) "Номер ${Fare.grouped(value)}. Открываю Avtobys и вписываю сам."
-            else "Номер ${Fare.grouped(value)} в буфере. Открываю Avtobys → «Оплата» → «Номер»."
+            when {
+                auto -> "Номер ${Fare.grouped(value)}. Открываю Avtobys и вписываю сам."
+                autofillOn ->
+                    "Номер ${Fare.grouped(value)} в буфере. Служба спец. возможностей " +
+                        "выключена — кнопки нажать не могу."
+                else ->
+                    "Номер ${Fare.grouped(value)} в буфере. Автозаполнение выключено в настройках."
+            }
         )
-        val speech = if (auto) {
-            "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Открываю Avtobys: сам нажму " +
-                "«Оплата» и «Номер» и впишу цифры. Вам останется подтвердить платёж, сэр."
-        } else {
-            "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Скопировал и открываю оплату, сэр. " +
-                Fare.spokenNextStep()
+        val speech = when {
+            auto ->
+                "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Открываю Avtobys: сам нажму " +
+                    "«Оплата» и «Номер» и впишу цифры. Вам останется подтвердить платёж, сэр."
+            autofillOn ->
+                "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Кнопки нажать не могу, сэр: " +
+                    "служба «Джарвис — автоотправка» выключена. Включите её в спец. " +
+                    "возможностях — и в следующий раз я всё сделаю сам. Пока номер в " +
+                    "буфере: Avtobys → «Оплата» → «Номер» → вставьте."
+            else ->
+                "${routePart}Номер для оплаты: ${Fare.spoken(value)}. Автозаполнение выключено " +
+                    "в настройках Джарвиса, поэтому кнопки нажимаете вы. Номер в буфере: " +
+                    "Avtobys → «Оплата» → «Номер» → вставьте."
         }
         say(speech) {
             // голос отвечает в своём потоке: экран и запуск — из главного
