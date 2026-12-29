@@ -83,6 +83,9 @@ object Prefs {
     private const val K_NET_FULL = "net_full_control"
     private const val K_NET_GLOBAL = "net_global"
     private const val K_FARE_AUTOFILL = "fare_autofill"
+
+    /** Объявлять входящие звонки WhatsApp (по умолчанию включено). */
+    private const val K_CALL_ANNOUNCE = "call_announce"
     private const val K_FARE_APP = "fare_app"
     private const val K_FARE_CODE = "fare_code"
     private const val K_FARE_ROUTE = "fare_route"
@@ -479,6 +482,12 @@ object Prefs {
 
     fun setFareAutofill(c: Context, on: Boolean) =
         sp(c).edit().putBoolean(K_FARE_AUTOFILL, on).apply()
+
+    /** Объявлять входящие звонки WhatsApp и слушать «ответить/отклонить/положи». */
+    fun callAnnounce(c: Context): Boolean = sp(c).getBoolean(K_CALL_ANNOUNCE, true)
+
+    fun setCallAnnounce(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_CALL_ANNOUNCE, on).apply()
 
     fun setFareApp(c: Context, pkg: String) =
         sp(c).edit().putString(K_FARE_APP, pkg).apply()

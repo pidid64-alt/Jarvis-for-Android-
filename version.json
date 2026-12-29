@@ -1,8 +1,8 @@
 {
-  "version": "3.4.7",
-  "name": "Джарвис 3.4.7",
-  "notes": "3.4.7: экран «Оплата» — нажимаю «Номер» по сетке карточек и настоящим касанием; поле ввода нажимается и проверяется; интерфейс больше не перезагружается (такт в фоновом потоке, узлы освобождаются)",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.7.apk",
-  "size": 2587550,
+  "version": "3.5.0",
+  "name": "Джарвис 3.5.0",
+  "notes": "3.5.0: входящие звонки WhatsApp — «сэр, вам звонит мама. Ответить?», команды «ответить», «отклони», «положи звонок»; кнопки звонка нажимаются настоящим касанием",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.5.0.apk",
+  "size": 2595742,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

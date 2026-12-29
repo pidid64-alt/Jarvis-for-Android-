@@ -17,6 +17,7 @@ import kz.jarvis.app.Energy
 import kz.jarvis.app.Fare
 import kz.jarvis.app.FarePilot
 import kz.jarvis.app.WaCall
+import kz.jarvis.app.WaCallIncoming
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1796,6 +1797,56 @@ fun main() {
         Forecast.coordsFromJson("""{"results":[{"name":"Алматы","latitude":43.25,"longitude":76.95}]}"""))
     check("город из геокодера", "Алматы",
         Forecast.placeFromJson("""{"results":[{"name":"Алматы","latitude":43.25,"longitude":76.95}]}"""))
+
+    println("== Входящие звонки WhatsApp: ответить, отклонить, положить ==")
+    run {
+        val screen = listOf("Мама", "Входящий звонок WhatsApp", "Ответить", "Отклонить")
+        check("экран входящего узнан", WaCallIncoming.Call.RINGING,
+            WaCallIncoming.screen(screen))
+        check("имя звонящего — Мама", "Мама", WaCallIncoming.caller(screen))
+        check("экран разговора узнан", WaCallIncoming.Call.ACTIVE,
+            WaCallIncoming.screen(listOf("Мама", "Завершить звонок", "Микрофон выключен")))
+        check("чат — не звонок", WaCallIncoming.Call.NONE,
+            WaCallIncoming.screen(listOf("Мама", "Ответить", "Сообщение")))
+        check("обычный экран — не звонок", WaCallIncoming.Call.NONE,
+            WaCallIncoming.screen(listOf("Чаты", "Статусы", "Звонки")))
+        check("имя не из кнопки", "", WaCallIncoming.caller(listOf("Ответить", "Отклонить")))
+        check("английские кнопки", WaCallIncoming.Call.RINGING,
+            WaCallIncoming.screen(listOf("Answer", "Decline", "Incoming call")))
+    }
+    check("«ответить» на входящем", WaCallIncoming.Action.ANSWER,
+        WaCallIncoming.said("ответить", ringing = true, inCall = false))
+    check("«приступай» — тоже ответ", WaCallIncoming.Action.ANSWER,
+        WaCallIncoming.said("приступай", ringing = true, inCall = false))
+    check("«да» на «Ответить?»", WaCallIncoming.Action.ANSWER,
+        WaCallIncoming.said("да", ringing = true, inCall = false))
+    check("«отклони» — сброс", WaCallIncoming.Action.DECLINE,
+        WaCallIncoming.said("отклони", ringing = true, inCall = false))
+    check("«не отвечай» — сброс", WaCallIncoming.Action.DECLINE,
+        WaCallIncoming.said("не отвечай", ringing = true, inCall = false))
+    check("«нет» на «Ответить?» — сброс", WaCallIncoming.Action.DECLINE,
+        WaCallIncoming.said("нет", ringing = true, inCall = false))
+    check("«положи звонок» — завершить", WaCallIncoming.Action.HANGUP,
+        WaCallIncoming.said("положи звонок", ringing = false, inCall = true))
+    check("«положи трубку» — завершить", WaCallIncoming.Action.HANGUP,
+        WaCallIncoming.said("положи трубку", ringing = false, inCall = true))
+    check("«сбрось» в разговоре — завершить", WaCallIncoming.Action.HANGUP,
+        WaCallIncoming.said("сбрось", ringing = false, inCall = true))
+    check("«сбрось» на входящем — отклонить", WaCallIncoming.Action.DECLINE,
+        WaCallIncoming.said("сбрось", ringing = true, inCall = false))
+    check("посторонняя фраза — не команда", WaCallIncoming.Action.NONE,
+        WaCallIncoming.said("какая погода", ringing = true, inCall = false))
+    check("«положи книгу» — не трубка", WaCallIncoming.Action.NONE,
+        WaCallIncoming.said("положи книгу на стол", ringing = false, inCall = true))
+    check("без звонка «да» — не команда", WaCallIncoming.Action.NONE,
+        WaCallIncoming.said("да", ringing = false, inCall = false))
+    check("объявление называет имя", true,
+        WaCallIncoming.announce("Мама").contains("Мама") &&
+            WaCallIncoming.announce("Мама").contains("Ответить"))
+    check("объявление без имени не врёт", true,
+        WaCallIncoming.announce("").contains("неизвестный"))
+    check("просьба без службы честная", true,
+        WaCallIncoming.needServiceSpeech().contains("спец"))
 
     println("")
     println("пройдено: $passed, провалено: $failed")

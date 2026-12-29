@@ -1282,8 +1282,48 @@ class SettingsActivity : Activity() {
             "AES-256-GCM, подключение — по одноразовому коду и подтверждению на двух устройствах."))
         root.addView(net)
 
+        addCallSection(root)
         addFareSection(root)
         addUpdateSection(root)
+    }
+
+    // ------------------------------------------------- звонки WhatsApp
+
+    /**
+     * Входящие звонки WhatsApp: «сэр, вам звонит мама. Ответить?» — дальше
+     * «ответить», «отклонить» или «положи звонок». Трубку без слова человека
+     * Джарвис не трогает.
+     */
+    private fun addCallSection(root: LinearLayout) {
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Звонки в WhatsApp"))
+        card.addView(Ui.dim(this, "Когда звонят, Джарвис говорит: «Сэр, вам звонит мама. " +
+            "Ответить?» Скажите «Джарвис, ответь» — он нажмёт «Ответить», «отклони» — " +
+            "сбросит, а во время разговора «положи звонок» — завершит его."))
+        card.addView(toggleRow("Объявлять входящие звонки", Prefs.callAnnounce(this)) { on ->
+            Prefs.setCallAnnounce(this, on)
+        })
+        val hands = AutoSend.enabled(this)
+        card.addView(Ui.hint(this, if (hands)
+            "Служба спец. возможностей включена — кнопки звонка нажимаются сами."
+        else
+            "Служба спец. возможностей выключена: объявить звонок Джарвис сможет, " +
+                "а трубку придётся взять вам."))
+        if (!hands) {
+            val open = Ui.button(this, "Включить спец. возможности")
+            open.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            open.setOnClickListener {
+                try {
+                    startActivity(AutoSend.openSettings(this))
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Не смог открыть настройки", Toast.LENGTH_SHORT).show()
+                }
+            }
+            card.addView(open)
+        }
+        root.addView(card)
     }
 
     // ------------------------------------------------------------ оплата проезда
