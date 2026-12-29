@@ -92,6 +92,7 @@ object Prefs {
 
     /** Проброс порта на роутере (UPnP): включён, время попытки, ответ. */
     private const val K_NET_UPNP = "net_upnp"
+    private const val K_NET_TUNNEL = "net_tunnel"
     private const val K_NET_UPNP_AT = "net_upnp_at"
     private const val K_NET_UPNP_STATUS = "net_upnp_status"
     private const val K_FARE_APP = "fare_app"
@@ -583,7 +584,18 @@ object Prefs {
      * Открывать порт на роутере по UPnP сам — чтобы глобальное подключение
      * работало без ручного проброса.
      */
-    fun netUpnp(c: Context): Boolean = sp(c).getBoolean(K_NET_UPNP, true)
+    fun netUpnp(c: Context): Boolean = sp(c).getBoolean(K_NET_UPNP, false)
+
+    /**
+     * Сеть через защищённый туннель (Tailscale/WireGuard).
+     *
+     * Включено по умолчанию: это единственный способ, который не требует
+     * трогать роутер и работает из любой сети.
+     */
+    fun netTunnel(c: Context): Boolean = sp(c).getBoolean(K_NET_TUNNEL, true)
+
+    fun setNetTunnel(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_NET_TUNNEL, on).apply()
 
     fun setNetUpnp(c: Context, on: Boolean) =
         sp(c).edit().putBoolean(K_NET_UPNP, on).apply()

@@ -195,8 +195,10 @@ object NetHub {
         for (nif in Collections.list(NetworkInterface.getNetworkInterfaces())) {
             if (!nif.isUp || nif.isLoopback) continue
             val name = nif.name.lowercase()
+            // tun/tailscale раньше выбрасывали как «не Wi-Fi» — а именно они и
+            // дают адрес, доступный из любой сети. Теперь их учитываем,
+            // сортировка ниже ставит туннель первым.
             if (name.startsWith("rmnet") || name.startsWith("ccmni") ||
-                name.startsWith("tun") || name.startsWith("ppp") ||
                 name.startsWith("dummy") || name.startsWith("p2p")
             ) continue
             for (addr in Collections.list(nif.inetAddresses)) {
@@ -205,19 +207,24 @@ object NetHub {
                 }
             }
         }
+        val ctx = appCtx
+        val tunnelFirst = if (ctx == null) true else Prefs.netTunnel(ctx)
         out.sortedBy {
+            val tunnel = NetTunnel.kindOf(it.first, it.second) == NetTunnel.Kind.TUNNEL
             when {
-                it.first.startsWith("wlan") -> 0
-                it.first.startsWith("ap") || it.first.startsWith("swlan") -> 1
-                it.first.startsWith("eth") -> 2
-                else -> 3
+                tunnel && tunnelFirst -> 0
+                it.first.startsWith("wlan") -> 1
+                it.first.startsWith("ap") || it.first.startsWith("swlan") -> 2
+                it.first.startsWith("eth") -> 3
+                tunnel -> 4
+                else -> 5
             }
         }
     } catch (e: Exception) {
         emptyList()
     }
 
-    /** Локальный IPv4-адрес для приглашения: сначала Wi-Fi. */
+    /** Локальный IPv4-адрес для приглашения: сначала туннель, потом Wi-Fi. */
     fun localAddress(): String? = localAddresses().firstOrNull()?.second
 
     /**
@@ -308,12 +315,21 @@ object NetHub {
     fun invite(c: Context): Invite? {
         // «Глобальное подключение»: в приглашение попадает внешний адрес,
         // чтобы второй телефон мог подключиться не из этой Wi-Fi сети.
+        // 1) туннель (работает из любой сети и не требует роутера),
+        // 2) внешний адрес (UPnP/сервис), 3) домашняя сеть
+        val tunnelIp = if (Prefs.netTunnel(c)) {
+            NetTunnel.current()?.ip.orEmpty()
+        } else ""
         val global = if (Prefs.netGlobal(c)) {
             // сначала адрес от роутера (он точнее и уже проброшен), потом
             // внешний сервис — на случай, если UPnP в роутере выключен
             NetUpnp.lastExternalIp.ifBlank { NetGlobal.refresh(c) }
         } else ""
-        val ip = if (global.isNotBlank()) global else localAddress() ?: return null
+        val ip = when {
+            tunnelIp.isNotBlank() -> tunnelIp
+            global.isNotBlank() -> global
+            else -> localAddress() ?: return null
+        }
         return Invite(
             host = ip,
             port = Prefs.netPort(c),
