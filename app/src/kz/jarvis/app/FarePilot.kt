@@ -261,6 +261,18 @@ object FarePilot {
     }
 
     /**
+     * Порядок карточек сетки оплаты по экрану: сверху вниз, слева направо.
+     *
+     * Нужен, когда подписей в дереве нет и остаётся геометрия: четыре
+     * карточки в две строки — «QR» и «Bluetooth» сверху, «NFC» и «Номер»
+     * снизу, значит [3] — искомая «Номер».
+     */
+    fun gridOrder(centers: List<Pair<Int, Int>>, screenHeight: Int): List<Pair<Int, Int>> {
+        val row = if (screenHeight > 0) (screenHeight / 8).coerceAtLeast(1) else 1
+        return centers.sortedWith(compareBy({ it.second / row }, { it.first }))
+    }
+
+    /**
      * Пора ли нажать нижнюю вкладку «Оплата» вслепую.
      *
      * Нужно, когда вкладки отрисованы картинками: текста «Оплата» в дереве

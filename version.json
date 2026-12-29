@@ -1,8 +1,8 @@
 {
-  "version": "3.4.6",
-  "name": "Джарвис 3.4.6",
-  "notes": "3.4.6: кнопки «Оплата» и «Номер» в Avtobys — флаг IncludeNotImportantViews, свой такт опроса экрана каждые 400 мс, нажатие жестом, вкладка «Оплата» вслепую, отправка журнала оплаты",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.6.apk",
-  "size": 2583454,
+  "version": "3.4.7",
+  "name": "Джарвис 3.4.7",
+  "notes": "3.4.7: экран «Оплата» — нажимаю «Номер» по сетке карточек и настоящим касанием; поле ввода нажимается и проверяется; интерфейс больше не перезагружается (такт в фоновом потоке, узлы освобождаются)",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.7.apk",
+  "size": 2587550,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

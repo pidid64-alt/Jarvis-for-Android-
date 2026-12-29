@@ -32,15 +32,43 @@ class AutoSendService : AccessibilityService() {
      * «оплати проезд» раз в 400 мс сами смотрим экран — независимо от того,
      * прислал ли Android событие.
      */
-    private val pilotHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pilotThread: android.os.HandlerThread? = null
+    private var pilotHandler: android.os.Handler? = null
 
     private val pilotTick = object : Runnable {
         override fun run() {
+            val active = try { FarePilot.active } catch (e: Throwable) { false }
+            if (active) {
+                try {
+                    FarePilotRunner.tick(this@AutoSendService)
+                } catch (e: Throwable) { }
+            }
+            // В покое такт редкий: обход дерева — не бесплатное удовольствие,
+            // а держать его на главном потоке нельзя, интерфейс дёргается.
             try {
-                FarePilotRunner.tick(this@AutoSendService)
+                pilotHandler?.postDelayed(this, if (active) TICK_MS else IDLE_MS)
             } catch (e: Throwable) { }
-            pilotHandler.postDelayed(this, TICK_MS)
         }
+    }
+
+    private fun startTicker() {
+        stopTicker()
+        val thread = android.os.HandlerThread("fare-pilot").apply { start() }
+        pilotThread = thread
+        val handler = android.os.Handler(thread.looper)
+        pilotHandler = handler
+        handler.postDelayed(pilotTick, TICK_MS)
+    }
+
+    private fun stopTicker() {
+        try {
+            pilotHandler?.removeCallbacksAndMessages(null)
+        } catch (e: Throwable) { }
+        pilotHandler = null
+        try {
+            pilotThread?.quitSafely()
+        } catch (e: Throwable) { }
+        pilotThread = null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -71,8 +99,7 @@ class AutoSendService : AccessibilityService() {
         Hands.bind(this)
         applyFlags()
         // такт оплаты: пока сессии нет, tick сразу выходит
-        pilotHandler.removeCallbacks(pilotTick)
-        pilotHandler.postDelayed(pilotTick, TICK_MS)
+        startTicker()
     }
 
     /**
@@ -114,7 +141,7 @@ class AutoSendService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        pilotHandler.removeCallbacks(pilotTick)
+        stopTicker()
         Hands.unbind(this)
         super.onDestroy()
     }
@@ -123,7 +150,10 @@ class AutoSendService : AccessibilityService() {
 
     private companion object {
         /** Как часто Джарвис сам смотрит на экран во время оплаты. */
-        const val TICK_MS = 400L
+        const val TICK_MS = 450L
+
+        /** Как часто проверяется, не началась ли сессия оплаты. */
+        const val IDLE_MS = 3_000L
     }
 
     /** Опциональный режим: не снимает скриншоты, а читает только доступный текст UI. */

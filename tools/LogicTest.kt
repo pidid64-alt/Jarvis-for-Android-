@@ -1520,6 +1520,27 @@ fun main() {
         false,
         FarePilot.blindPaymentTab(listOf("QR", "Bluetooth"), 5_000)
     )
+    run {
+        // экран 1080x2400: QR слева сверху, Bluetooth справа сверху,
+        // NFC слева снизу, «Номер» справа снизу — его и надо нажать
+        val order = FarePilot.gridOrder(
+            listOf(
+                540 to 1800, 270 to 1200, 810 to 1200, 270 to 1800
+            ),
+            2400
+        )
+        check("сетка карточек: четвёртая — «Номер»", 540 to 1800, order[3])
+        check("сетка карточек: первая — QR", 270 to 1200, order[0])
+        check("сетка карточек: вторая — Bluetooth", 810 to 1200, order[1])
+        check("сетка карточек: третья — NFC", 270 to 1800, order[2])
+        check(
+            "сетка карточек на другом разрешении",
+            540 to 1800,
+            FarePilot.gridOrder(listOf(540 to 1800, 1080 to 1200, 360 to 1200, 360 to 1800), 2400)[3]
+        )
+        check("нулевая высота не роняет сортировку", 4,
+            FarePilot.gridOrder(listOf(1 to 1, 2 to 2, 3 to 3, 4 to 4), 0).size)
+    }
 
 
     println("== Оплата проезда: похожие подписи и стадии ==")
