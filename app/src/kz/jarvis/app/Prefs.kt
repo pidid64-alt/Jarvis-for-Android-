@@ -93,6 +93,7 @@ object Prefs {
     private const val K_NET_SHARE = "net_share_status"
     private const val K_NET_ACTIONS = "net_allow_actions"
     private const val K_UPDATE_AUTO = "update_auto"
+    private const val K_UPDATE_INSTALL = "update_auto_install"
     private const val K_UPDATE_LAST = "update_last_check"
     private const val K_UPDATE_SKIP = "update_skip_version"
     private const val K_UPDATE_URL = "update_url"
@@ -559,6 +560,15 @@ object Prefs {
 
     /** Проверять обновления при запуске (раз в сутки). */
     fun updateAuto(c: Context): Boolean = sp(c).getBoolean(K_UPDATE_AUTO, true)
+
+    /**
+     * Обновляться сразу: скачать новую версию и открыть установщик без
+     * вопросов. По умолчанию включено — так просил владелец.
+     */
+    fun updateAutoInstall(c: Context): Boolean = sp(c).getBoolean(K_UPDATE_INSTALL, true)
+
+    fun setUpdateAutoInstall(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_UPDATE_INSTALL, on).apply()
     fun setUpdateAuto(c: Context, v: Boolean) =
         sp(c).edit().putBoolean(K_UPDATE_AUTO, v).apply()
 

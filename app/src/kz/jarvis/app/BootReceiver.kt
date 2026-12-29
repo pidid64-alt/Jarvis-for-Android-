@@ -30,6 +30,9 @@ class BootReceiver : BroadcastReceiver() {
         // Будильники ежедневного доклада и напоминаний о событиях.
         try { Briefing.scheduleAll(context) } catch (e: Exception) { }
 
+        // Проверка обновлений по будильнику тоже забывается после перезагрузки.
+        try { Updater.scheduleChecks(context) } catch (e: Exception) { }
+
         // Сеть Джарвисов: connectedDevice-службу Android разрешает поднять из
         // фона, в отличие от микрофона. Узел нужен, чтобы сообщения доходили.
         try {

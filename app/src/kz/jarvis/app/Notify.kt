@@ -15,10 +15,19 @@ object Notify {
     const val CH_BRIEF = "jarvis_briefing"
     const val CH_NETWORK = "jarvis_network"
     const val CH_SCREEN = "jarvis_screen"
+    const val CH_UPDATE = "jarvis_update"
     private const val ID_REMINDER_BASE = 4200
 
     fun createChannels(c: Context) {
         val nm = c.getSystemService(NotificationManager::class.java)
+
+        val upd = NotificationChannel(
+            CH_UPDATE,
+            "Обновления",
+            NotificationManager.IMPORTANCE_HIGH
+        )
+        upd.description = "Новая версия скачана — нажмите, чтобы установить"
+        nm.createNotificationChannel(upd)
 
         val wake = NotificationChannel(
             WakeWordService.CH_ID,
@@ -249,6 +258,37 @@ object Notify {
         try {
             c.getSystemService(NotificationManager::class.java)
                 .notify(ID_REMINDER_BASE + 200 + (System.currentTimeMillis() % 50).toInt(), n)
+        } catch (e: Exception) { }
+    }
+
+    /**
+     * Новая версия скачана: установка требует одного нажатия в системном
+     * установщике, поэтому из фона показываем это уведомление с переходом
+     * сразу в установщик.
+     */
+    fun updateReady(c: Context, version: String) {
+        val open = PendingIntent.getActivity(
+            c, 24,
+            Intent(c, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_INSTALL_UPDATE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = Notification.Builder(c, CH_UPDATE)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle("Джарвис $version готов к установке")
+            .setContentText("Нажмите — откроется установщик, останется подтвердить.")
+            .setStyle(
+                Notification.BigTextStyle().bigText(
+                    "Версия $version скачана. Нажмите, чтобы открыть установщик — " +
+                        "Android спросит подтверждение, это его правило для любых приложений."
+                )
+            )
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java).notify(4301, n)
         } catch (e: Exception) { }
     }
 

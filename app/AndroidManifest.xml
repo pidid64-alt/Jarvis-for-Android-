@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="41"
-    android:versionName="3.4.4">
+    android:versionCode="42"
+    android:versionName="3.4.5">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Камера: один кадр по команде «посмотри вокруг», только из видимого окна -->
@@ -114,6 +114,15 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings" />
+
+        <!-- Фоновая проверка обновлений (будильник раз в 6 часов) -->
+        <receiver
+            android:name=".UpdateCheckReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="kz.jarvis.app.UPDATE_CHECK" />
+            </intent-filter>
+        </receiver>
 
         <!-- Меню: все разделы списком по пунктам -->
         <activity
