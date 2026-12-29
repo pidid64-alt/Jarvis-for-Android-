@@ -19,6 +19,7 @@ import kz.jarvis.app.FarePilot
 import kz.jarvis.app.WaCall
 import kz.jarvis.app.WaCallIncoming
 import kz.jarvis.app.NetSpeech
+import kz.jarvis.app.NetUpnp
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1876,6 +1877,62 @@ fun main() {
             NetSpeech.heldSpeech(3).contains("3"))
         check("пустая пачка — пустая строка", "", NetSpeech.heldSpeech(0))
         check("окно повтора — десять минут", 600_000L, NetSpeech.DUPLICATE_MS)
+    }
+
+    println("== Глобальная сеть: проброс порта на роутере (UPnP) ==")
+    run {
+        val ssdp = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\n" +
+            "LOCATION: http://192.168.1.1:5000/rootDesc.xml\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n"
+        check("адрес описания из SSDP", "http://192.168.1.1:5000/rootDesc.xml",
+            NetUpnp.parseLocation(ssdp))
+        check("в мусоре адреса нет", null, NetUpnp.parseLocation("HTTP/1.1 404 Not Found"))
+
+        val desc = """<?xml version="1.0"?>
+<root><device><deviceList><device><serviceList><service>
+<serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType>
+<controlURL>/ctl/IPConn</controlURL>
+</service></serviceList></device></deviceList></device></root>"""
+        check("служба проброса найдена",
+            "urn:schemas-upnp-org:service:WANIPConnection:1", NetUpnp.serviceTypeOf(desc))
+        check("без UPnP службы — null", null,
+            NetUpnp.serviceTypeOf("<root><device>IAD</device></root>"))
+        check("адрес управления", "http://192.168.1.1:5000/ctl/IPConn",
+            NetUpnp.controlUrlOf(desc, "http://192.168.1.1:5000/rootDesc.xml"))
+        check("относительный адрес от каталога", "http://192.168.1.1:5000/a/x",
+            NetUpnp.resolve("http://192.168.1.1:5000/a/rootDesc.xml", "x"))
+        check("абсолютный адрес не трогаем", "http://10.0.0.1:80/c",
+            NetUpnp.resolve("http://192.168.1.1:5000/rootDesc.xml", "http://10.0.0.1:80/c"))
+
+        val body = NetUpnp.soapAddMapping(
+            "urn:schemas-upnp-org:service:WANIPConnection:1", 47811, "192.168.1.42", 7200
+        )
+        check("в запросе порт", true, body.contains("<NewExternalPort>47811</NewExternalPort>"))
+        check("в запросе адрес телефона", true,
+            body.contains("<NewInternalClient>192.168.1.42</NewInternalClient>"))
+        check("в запросе TCP", true, body.contains("<NewProtocol>TCP</NewProtocol>"))
+        check("в запросе срок", true, body.contains("<NewLeaseDuration>7200</NewLeaseDuration>"))
+        check("в запросе служба", true,
+            body.contains("xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\""))
+
+        check("внешний адрес из ответа роутера", "203.0.113.7",
+            NetUpnp.parseExternalIp(
+                "<NewExternalIPAddress>203.0.113.7</NewExternalIPAddress>"
+            ))
+        check("пустой внешний адрес не выдумываем", "",
+            NetUpnp.parseExternalIp("<NewExternalIPAddress></NewExternalIPAddress>"))
+        check("код ошибки роутера", "718",
+            NetUpnp.errorCode("<errorCode>718</errorCode><errorDescription>ConflictInMappingEntry</errorDescription>"))
+        check("ошибки нет — пусто", "", NetUpnp.errorCode("<ok/>"))
+
+        check("домашний адрес", true, NetUpnp.isPrivateIp("192.168.1.42"))
+        check("десяточная сеть", true, NetUpnp.isPrivateIp("10.8.0.2"))
+        check("172.16–31", true, NetUpnp.isPrivateIp("172.20.10.1"))
+        check("внешний адрес — не домашний", false, NetUpnp.isPrivateIp("203.0.113.7"))
+        check("172.32 — уже внешний", false, NetUpnp.isPrivateIp("172.32.0.1"))
+        check("мусор — не адрес", false, NetUpnp.isPrivateIp("не адрес"))
+        check("IPv4 проверка", true, NetUpnp.looksLikeIp("8.8.8.8"))
+        check("IPv6 проверка", true, NetUpnp.looksLikeIp("2a00:1450:4001:80f::200e"))
+        check("страница вместо адреса", false, NetUpnp.looksLikeIp("<html>error</html>"))
     }
 
     println("")

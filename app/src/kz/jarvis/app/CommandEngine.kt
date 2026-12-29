@@ -391,6 +391,7 @@ object CommandEngine {
             • «позвони по ватсапу Айгуль», «видеозвонок в ватсап маме»
             • звонят в WhatsApp: «ответить», «отклони», «положи звонок» — трубку беру сам
             • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
+            • «глобальная сеть», «открой порт на роутере» — подключение из интернета
             • «на втором телефоне включи фонарик», «по сети будильник на 7:30»
             • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
             • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
@@ -2029,6 +2030,54 @@ object CommandEngine {
     private fun jarvisNet(ctx: Context, s: String): Outcome? {
         val mentionsNet = Regex("сеть джарвис|джарвис сеть|сеть джарвисов|джарвисов сеть")
             .containsMatchIn(s)
+
+        // Глобальное подключение: «открой порт», «глобальная сеть», «адрес из интернета»
+        val globalAsk = Regex(
+            "глобальн|из интернета|через интернет|внешн(ий|яя|ее) (адрес|сеть)|" +
+                "открой порт|пробрось порт|проброс порта|порт на роутере"
+        ).containsMatchIn(s) &&
+            // только как просьба, а не вопрос «что такое глобальная сеть»
+            Regex("открой|включи|пробрось|подключи|дай|покажи|какой|мой|адрес|" +
+                "сделай|настрой").containsMatchIn(s)
+        if (globalAsk) {
+            if (Regex("выключи|отключи|закрой").containsMatchIn(s)) {
+                Prefs.setNetGlobal(ctx, false)
+                return Outcome("Глобальное подключение выключено: работаем только в своей Wi-Fi.")
+            }
+            Prefs.setNetGlobal(ctx, true)
+            Prefs.setNetUpnp(ctx, true)
+            return Outcome(
+                "Открываю порт на роутере для глобальной сети, сэр. Это несколько секунд.",
+                async = { c, cb ->
+                    val lan = NetUpnp.lanAddress()
+                    if (lan == null) {
+                        cb("Не вижу локального адреса, сэр: телефон не в Wi-Fi.")
+                    } else {
+                        val port = Prefs.netPort(c)
+                        val result = NetUpnp.open(port, lan)
+                        Prefs.setNetUpnpStatus(c, result.message)
+                        Prefs.setNetUpnpAt(c, System.currentTimeMillis())
+                        if (result.ok) {
+                            val ext = result.externalIp.ifBlank {
+                                NetGlobal.refresh(c, force = true)
+                            }
+                            val addr = if (ext.isBlank()) "" else "$ext:$port"
+                            cb(
+                                if (addr.isBlank())
+                                    "${result.message} Откройте «Сеть Джарвисов» — приглашение " +
+                                        "для второго телефона уже с внешним адресом."
+                                else
+                                    "${result.message} Приглашение для второго телефона: " +
+                                        "«$addr» и код в приложении. Скажите второму телефону " +
+                                        "«подключись к сети джарвисов», и он вставит этот QR."
+                            )
+                        } else {
+                            cb(result.message)
+                        }
+                    }
+                }
+            )
+        }
 
         // включить / выключить узел
         if (mentionsNet || Regex("включи сеть|запусти сеть").containsMatchIn(s)) {
