@@ -21,6 +21,7 @@ import kz.jarvis.app.WaCallIncoming
 import kz.jarvis.app.NetSpeech
 import kz.jarvis.app.NetUpnp
 import kz.jarvis.app.NetTunnel
+import kz.jarvis.app.VoiceNote
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -1970,6 +1971,35 @@ fun main() {
         check("объяснение называет Tailscale", true, NetTunnel.explain().contains("Tailscale"))
         check("объяснение про cloudflared", true,
             NetTunnel.explain().contains("cloudflared"))
+    }
+
+    println("== Голосовые в сети: AAC вместо WAV ==")
+    run {
+        val f5 = 1_000
+        val head = VoiceNote.adtsHeader(f5)
+        check("ADTS: семь байт заголовка", 7, head.size)
+        check("ADTS: синхрослово", 0xFF, head[0].toInt() and 0xFF)
+        check("ADTS: MPEG-4 без CRC", 0xF1, head[1].toInt() and 0xFF)
+        // профиль AAC-LC (1) в старших двух битах третьего байта
+        check("ADTS: профиль LC", 1, (head[2].toInt() shr 6) and 0x3)
+        check("ADTS: частота 16 кГц (индекс 8)", 8, (head[2].toInt() shr 2) and 0xF)
+        check("ADTS: моно", 1, ((head[2].toInt() and 0x1) shl 2) or ((head[3].toInt() shr 6) and 0x3))
+        val lenFromHeader = ((head[3].toInt() and 0x3) shl 11) or
+            ((head[4].toInt() and 0xFF) shl 3) or ((head[5].toInt() shr 5) and 0x7)
+        check("ADTS: длина кадра с заголовком", f5 + 7, lenFromHeader)
+
+        // пять секунд речи: WAV 32 КБ/с против AAC 24 кбит/с
+        val wav5 = 5 * 32_000
+        val wavWire = wav5 + wav5 / 3 + 4
+        val aacWire = VoiceNote.wireEstimate(5)
+        check("AAC: пять секунд — около 20 КБ", true, aacWire in 19_000..21_000)
+        check("было 213 КБ — стало в десять раз меньше", true, wavWire / aacWire >= 9)
+        check("пустая запись не врёт", 4, VoiceNote.wireEstimate(0))
+        check("отрицательная длительность безопасна", 4, VoiceNote.wireEstimate(-3))
+        check("WAV-записи 15 секунд больше лимита 400 КБ в сети", true,
+            15 * 32_000 > 400_000)
+        check("AAC 15 секунд — далеко под лимитом", true,
+            VoiceNote.wireEstimate(15) < 100_000)
     }
 
     println("")
