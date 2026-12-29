@@ -89,6 +89,11 @@ object Prefs {
 
     /** Отметка «очередь сети переслана до этого времени». */
     private const val K_NET_QUEUE_FROM = "net_queue_from"
+
+    /** Проброс порта на роутере (UPnP): включён, время попытки, ответ. */
+    private const val K_NET_UPNP = "net_upnp"
+    private const val K_NET_UPNP_AT = "net_upnp_at"
+    private const val K_NET_UPNP_STATUS = "net_upnp_status"
     private const val K_FARE_APP = "fare_app"
     private const val K_FARE_CODE = "fare_code"
     private const val K_FARE_ROUTE = "fare_route"
@@ -574,6 +579,26 @@ object Prefs {
      * Глобальное подключение: в приглашение попадает внешний адрес, а не
      * локальный. Нужен проброс порта или «белый» IP — см. [NetGlobal.explain].
      */
+    /**
+     * Открывать порт на роутере по UPnP сам — чтобы глобальное подключение
+     * работало без ручного проброса.
+     */
+    fun netUpnp(c: Context): Boolean = sp(c).getBoolean(K_NET_UPNP, true)
+
+    fun setNetUpnp(c: Context, on: Boolean) =
+        sp(c).edit().putBoolean(K_NET_UPNP, on).apply()
+
+    /** Когда последний раз пробовали открыть порт на роутере. */
+    fun netUpnpAt(c: Context): Long = sp(c).getLong(K_NET_UPNP_AT, 0L)
+
+    fun setNetUpnpAt(c: Context, at: Long) = sp(c).edit().putLong(K_NET_UPNP_AT, at).apply()
+
+    /** Что роутер ответил в прошлый раз (для экрана сети). */
+    fun netUpnpStatus(c: Context): String = sp(c).getString(K_NET_UPNP_STATUS, "").orEmpty()
+
+    fun setNetUpnpStatus(c: Context, text: String) =
+        sp(c).edit().putString(K_NET_UPNP_STATUS, text).apply()
+
     fun netGlobal(c: Context): Boolean = sp(c).getBoolean(K_NET_GLOBAL, false)
 
     fun setNetGlobal(c: Context, on: Boolean) =

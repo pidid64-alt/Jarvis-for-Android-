@@ -155,6 +155,29 @@ class NetworkActivity : Activity() {
                 build()
             }
         }
+        val upnpBtn = Ui.button(this, "Открыть порт на роутере")
+        upnpBtn.setOnClickListener {
+            if (!Prefs.netGlobal(this)) {
+                Prefs.setNetGlobal(this, true)
+            }
+            Prefs.setNetUpnp(this, true)
+            upnpBtn.isEnabled = false
+            upnpBtn.text = "Прошу роутер…"
+            Ui.toast(this, "Ищу роутер по UPnP — это несколько секунд")
+            Thread {
+                val text = try {
+                    NetHub.ensureGlobalPort(applicationContext, force = true)
+                } catch (e: Exception) {
+                    "Не смог: ${e.message?.take(60)}"
+                }
+                runOnUiThread {
+                    upnpBtn.isEnabled = true
+                    upnpBtn.text = "Открыть порт на роутере"
+                    Ui.toast(this, text.ifBlank { "Проброс не нужен или выключен" })
+                    build()
+                }
+            }.start()
+        }
         val addrBtn = Ui.button(this, "Мой адрес из интернета")
         addrBtn.setOnClickListener {
             Ui.toast(this, "Спрашиваю внешний адрес…")
@@ -168,6 +191,16 @@ class NetworkActivity : Activity() {
         globalRow.addView(globalBtn)
         globalRow.addView(addrBtn)
         node.addView(globalRow)
+        node.addView(upnpBtn)
+        val upnpStatus = Prefs.netUpnpStatus(this)
+        if (Prefs.netGlobal(this)) {
+            node.addView(Ui.hint(this, if (upnpStatus.isBlank())
+                "Порт на роутере ещё не открыт: нажмите «Открыть порт на роутере» — " +
+                    "Джарвис попросит роутер по UPnP. Если роутер UPnP не умеет — нужен " +
+                    "ручной проброс порта ${Prefs.netPort(this)} или «белый» IP."
+            else
+                "Глобально: $upnpStatus"))
+        }
 
         if (text != null) {
             val qr = QrView(this)

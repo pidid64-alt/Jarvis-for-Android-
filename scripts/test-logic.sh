@@ -82,6 +82,7 @@ JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" "$JAVA_BIN" -Xmx1g -cp "$KJAR" \
   "$ROOT/app/src/kz/jarvis/app/WaCall.kt" \
   "$ROOT/app/src/kz/jarvis/app/WaCallIncoming.kt" \
   "$ROOT/app/src/kz/jarvis/app/NetSpeech.kt" \
+  "$ROOT/app/src/kz/jarvis/app/NetUpnp.kt" \
   "$ROOT/app/src/kz/jarvis/app/CrashText.kt" \
   "$ROOT/app/src/kz/jarvis/app/QrCode.kt" \
   "$ROOT/app/src/kz/jarvis/app/VisionPrompt.kt" \

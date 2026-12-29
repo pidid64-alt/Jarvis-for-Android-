@@ -119,6 +119,8 @@ object NetHub {
         appCtx = ctx
         if (startedAt == 0L) startedAt = System.currentTimeMillis()
         Prefs.setNetEnabled(ctx, true)
+        // глобальное подключение: порт на роутере открываем сами и продлеваем
+        if (Prefs.netGlobal(ctx) && Prefs.netUpnp(ctx)) startUpnpLoop(ctx)
         val already = server != null
         if (!already) {
             val port = Prefs.netPort(ctx)
@@ -165,6 +167,12 @@ object NetHub {
         NetStore.setServerRunning(ctx, false)
         Prefs.setNetEnabled(ctx, false)
         NetService.stop(ctx)
+        // снимаем проброс: закрытая сеть не должна оставаться дверью в телефон
+        if (Prefs.netGlobal(ctx)) {
+            val port = Prefs.netPort(ctx)
+            Thread({ try { NetUpnp.close(port) } catch (e: Throwable) { } }, "jarvis-upnp-close")
+                .apply { isDaemon = true }.start()
+        }
         broadcast(ctx)
     }
 
@@ -240,11 +248,71 @@ object NetHub {
         }
     }
 
+    /** Как часто обновляем проброс: аренда на роутере — 2 часа. */
+    private const val UPNP_REFRESH_MS = 20 * 60_000L
+
+    /**
+     * Открыть порт на роутере по UPnP — чтобы глобальное подключение работало
+     * без ручного проброса. Тихо, в фоне, не чаще раза в 20 минут.
+     *
+     * @return текст результата, если пробовали сейчас; пусто — не пробовали
+     */
+    fun ensureGlobalPort(c: Context, force: Boolean = false): String {
+        if (!Prefs.netGlobal(c) || !Prefs.netUpnp(c)) return ""
+        val now = System.currentTimeMillis()
+        if (!force && now - Prefs.netUpnpAt(c) < UPNP_REFRESH_MS) {
+            return Prefs.netUpnpStatus(c)
+        }
+        Prefs.setNetUpnpAt(c, now)
+        val lan = NetUpnp.lanAddress() ?: run {
+            val text = "Не вижу локального адреса — телефон не в Wi-Fi."
+            Prefs.setNetUpnpStatus(c, text)
+            return text
+        }
+        val port = Prefs.netPort(c)
+        val result = NetUpnp.open(port, lan)
+        Prefs.setNetUpnpStatus(c, result.message)
+        if (result.externalIp.isNotBlank()) {
+            logExchange("глобально: $lan:$port → ${result.externalIp}:$port")
+        } else {
+            logExchange("глобально: ${result.message.take(120)}")
+        }
+        return result.message
+    }
+
+    @Volatile
+    private var upnpLoop: Thread? = null
+
+    /**
+     * Держим проброс порта живым: аренда на роутере — 2 часа, продлеваем
+     * каждые 20 минут. Поток тихо умирает, когда сеть выключают.
+     */
+    private fun startUpnpLoop(ctx: Context) {
+        if (upnpLoop?.isAlive == true) return
+        val thread = Thread({
+            while (isRunning()) {
+                try { ensureGlobalPort(ctx) } catch (e: Throwable) { }
+                try {
+                    Thread.sleep(UPNP_REFRESH_MS)
+                } catch (e: InterruptedException) {
+                    return@Thread
+                }
+            }
+        }, "jarvis-upnp-loop")
+        thread.isDaemon = true
+        upnpLoop = thread
+        thread.start()
+    }
+
     /** Текст приглашения — его же кладём в QR-код. */
     fun invite(c: Context): Invite? {
         // «Глобальное подключение»: в приглашение попадает внешний адрес,
         // чтобы второй телефон мог подключиться не из этой Wi-Fi сети.
-        val global = if (Prefs.netGlobal(c)) NetGlobal.refresh(c) else ""
+        val global = if (Prefs.netGlobal(c)) {
+            // сначала адрес от роутера (он точнее и уже проброшен), потом
+            // внешний сервис — на случай, если UPnP в роутере выключен
+            NetUpnp.lastExternalIp.ifBlank { NetGlobal.refresh(c) }
+        } else ""
         val ip = if (global.isNotBlank()) global else localAddress() ?: return null
         return Invite(
             host = ip,
@@ -320,8 +388,20 @@ object NetHub {
                 connect(InetSocketAddress(inv.host, inv.port), 8000)
             }
         } catch (e: Exception) {
-            return "Не дозвонился до ${inv.host}:${inv.port} — проверьте, что оба телефона " +
-                "в одной сети и узел включён."
+            val name = NetStore.peer(ctx, inv.deviceId)?.name ?: "узел"
+            // Адрес из интернета: самая частая причина — порт не проброшен на
+            // роутере того телефона. Говорим это прямо, а не «проверьте сеть».
+            val global = !NetUpnp.isPrivateIp(inv.host)
+            if (global) {
+                val mine = ensureGlobalPort(ctx)
+                return "Не дозвонился до ${inv.host}:${inv.port} через интернет, сэр. " +
+                    "Скорее всего, на роутере того телефона не открыт порт ${inv.port} — " +
+                    "пусть там включат «Глобальное подключение» (Джарвис откроет порт сам) " +
+                    "или пробросят его вручную. У меня: " +
+                    (mine.ifBlank { "порт не проброшен — нажмите «Открыть порт на роутере»" })
+            }
+            return "Не дозвонился до «$name» (${inv.host}:${inv.port}) — проверьте, что оба " +
+                "телефона в одной сети и узел включён."
         }
         val conn = Conn(socket, incoming = false)
         return try {
