@@ -1433,7 +1433,17 @@ class SettingsActivity : Activity() {
             "скачанный APK передаётся системному установщику — подпись проверяет Android."))
         upd.addView(toggleRow("Проверять обновления при запуске", Prefs.updateAuto(this)) { on ->
             Prefs.setUpdateAuto(this, on)
+            if (on) Updater.scheduleChecks(this) else Updater.cancelChecks(this)
         })
+        upd.addView(toggleRow("Обновлять сразу, когда вышла новая версия",
+            Prefs.updateAutoInstall(this)) { on ->
+            Prefs.setUpdateAutoInstall(this, on)
+        })
+        upd.addView(Ui.dim(this, "Как работает: проверка каждые полчаса, пока приложение " +
+            "открыто, и раз в шесть часов в фоне. Новая версия скачивается сама, дальше " +
+            "открывается системный установщик — Android требует одно подтверждение " +
+            "на любую установку APK, обойти это приложение не может. Если уведомление " +
+            "пришло, а приложения нет на экране — нажмите на него, установщик откроется."))
         // свой источник: пригодится, если репозиторий переехал или APK лежит на своём сервере
         val etUrl = EditText(this).apply {
             setText(Prefs.updateUrl(this@SettingsActivity))

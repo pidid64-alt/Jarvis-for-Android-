@@ -30,6 +30,8 @@ class MainActivity : Activity() {
         const val EXTRA_RESTART_WAKE = "restart_wake"
         /** Команда, которую нужно произнести в переписке (пункты меню «что я умею» и т. п.). */
         const val EXTRA_ASK = "ask"
+        /** Нажали уведомление «новая версия скачана» — сразу открыть установщик. */
+        const val EXTRA_INSTALL_UPDATE = "install_update"
         private const val REQ_SCREEN = 71
     }
 
@@ -151,6 +153,10 @@ class MainActivity : Activity() {
             // фактический запуск выполнит ensureWakeService() из onResume.
             Toast.makeText(this, "Прослушивание включено — скажите «Джарвис»", Toast.LENGTH_LONG).show()
             intent.removeExtra(EXTRA_RESTART_WAKE)
+        }
+        if (intent.getBooleanExtra(EXTRA_INSTALL_UPDATE, false)) {
+            intent.removeExtra(EXTRA_INSTALL_UPDATE)
+            ui.postDelayed({ Updater.installCached(this) }, 400)
         }
         val ask = intent.getStringExtra(EXTRA_ASK)
         if (!ask.isNullOrBlank()) {

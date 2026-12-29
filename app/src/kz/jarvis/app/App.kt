@@ -20,6 +20,9 @@ class App : Application() {
         Notify.createChannels(this)
         // причина падения — в файл: приложение не должно «молча перезапускаться»
         Crash.install(this)
+        // обновления: фоновая проверка раз в 6 часов (переживает перезагрузку
+        // через BootReceiver, повторный вызов не плодит будильники)
+        try { Updater.scheduleChecks(this) } catch (e: Exception) { }
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {

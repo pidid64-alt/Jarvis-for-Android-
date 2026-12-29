@@ -358,22 +358,142 @@ object Updater {
 
     // ------------------------------------------------------------------ диалог
 
-    /** Автопроверка при запуске: не чаще раза в сутки и без навязчивости. */
+    /** Как часто проверять, пока приложение открыто. */
+    private const val CHECK_MS = 30 * 60 * 1000L
+
+    /** Как часто проверять в фоне (будильник Android может сдвинуть время). */
+    private const val ALARM_MS = 6 * 60 * 60 * 1000L
+
+    private const val K_ALARM = "update_alarm"
+
+    /**
+     * Автопроверка: каждые полчаса, пока приложение открыто, и сразу —
+     * если новой версии давно не проверяли. Нашлась новая — при включённом
+     * «обновляться сразу» скачиваем и открываем установщик без диалога.
+     */
     fun maybeAutoCheck(activity: Activity) {
         if (!Prefs.updateAuto(activity)) return
         if (activity.isFinishing || activity.isDestroyed) return
         val since = System.currentTimeMillis() - Prefs.updateLastCheck(activity)
-        if (since < 24 * 60 * 60 * 1000L && Prefs.updateLastCheck(activity) != 0L) return
+        if (since < CHECK_MS && Prefs.updateLastCheck(activity) != 0L) return
         Thread {
             val result = check(activity.applicationContext)
             if (result !is Result.Found) return@Thread
             if (result.release.version == Prefs.updateSkipVersion(activity)) return@Thread
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                showDialog(activity, result.release)
+                if (Prefs.updateAutoInstall(activity)) autoInstall(activity, result.release)
+                else showDialog(activity, result.release)
             }
         }.apply { isDaemon = true }.start()
     }
+
+    /**
+     * «Обновиться сразу»: скачать APK и открыть системный установщик без
+     * вопросов. Один тап в установщике остаётся — Android не даёт приложению
+     * ставить APK молча, это защита системы, а не лень Джарвиса.
+     */
+    fun autoInstall(activity: Activity, release: Update.Release) {
+        if (!Update.isNewer(release.version, localVersion(activity))) return
+        if (!canInstall(activity)) {
+            // без разрешения «установка из этого источника» установщик не откроется
+            openInstallSettings(activity)
+            return
+        }
+        // фоновая проверка могла уже скачать этот APK — не тянем заново
+        val ready = File(File(activity.cacheDir, "updates"), Update.fileFor(release.version))
+        if (ready.exists() && ready.length() > 100_000 && install(activity, ready)) return
+        Thread {
+            val file = download(activity.applicationContext, release)
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (file != null && install(activity, file)) {
+                    try {
+                        android.widget.Toast.makeText(
+                            activity,
+                            "Скачал ${release.version} — подтвердите установку",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } catch (e: Exception) { }
+                } else {
+                    try {
+                        android.widget.Toast.makeText(
+                            activity,
+                            lastError ?: "Не удалось скачать обновление",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    } catch (e: Exception) { }
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Проверка из фона (будильник): скачиваем APK заранее и кладём уведомление
+     * «готово к установке». Открыть установщик из фона Android не разрешает,
+     * поэтому одно нажатие по уведомлению — и установщик уже на экране.
+     */
+    fun backgroundCheck(c: Context) {
+        if (!Prefs.updateAuto(c)) return
+        val result = check(c)
+        if (result !is Result.Found) return
+        if (!Update.isNewer(result.release.version, localVersion(c))) return
+        if (result.release.version == Prefs.updateSkipVersion(c)) return
+        if (!canInstall(c)) return
+        val file = download(c, result.release)
+        if (file != null && file.exists()) Notify.updateReady(c, result.release.version)
+    }
+
+    /** Самый свежий скачанный APK в кэше (для установки по уведомлению). */
+    fun cachedApk(c: Context): File? {
+        val dir = File(c.cacheDir, "updates")
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".apk") } ?: return null
+        return files.maxByOrNull { it.lastModified() }?.takeIf { it.length() > 100_000 }
+    }
+
+    /** Установка уже скачанного файла — по нажатию уведомления. */
+    fun installCached(c: Context): Boolean {
+        val file = cachedApk(c) ?: return false
+        if (!canInstall(c)) {
+            openInstallSettings(c)
+            return false
+        }
+        return install(c, file)
+    }
+
+    /**
+     * Будильник фоновой проверки: раз в шесть часов. Перезагрузку переживает
+     * через BootReceiver, повторная установка не плодит будильники.
+     */
+    fun scheduleChecks(c: Context) {
+        if (!Prefs.updateAuto(c)) return
+        try {
+            val am = c.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            val pi = alarmIntent(c)
+            val next = System.currentTimeMillis() + ALARM_MS
+            am.setInexactRepeating(
+                android.app.AlarmManager.RTC,
+                next,
+                ALARM_MS,
+                pi
+            )
+        } catch (e: Exception) { }
+    }
+
+    fun cancelChecks(c: Context) {
+        try {
+            val am = c.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            am.cancel(alarmIntent(c))
+        } catch (e: Exception) { }
+    }
+
+    private fun alarmIntent(c: Context): android.app.PendingIntent = android.app.PendingIntent
+        .getBroadcast(
+            c, 77,
+            Intent(c, UpdateCheckReceiver::class.java).setAction(UpdateCheckReceiver.ACTION_CHECK),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                android.app.PendingIntent.FLAG_IMMUTABLE
+        )
 
     /** Диалог «Доступно обновление» — с реальными кнопками, без обмана. */
     fun showDialog(activity: Activity, release: Update.Release) {
