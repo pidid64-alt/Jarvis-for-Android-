@@ -278,6 +278,27 @@ object NetStore {
 
     fun addIncoming(c: Context, m: StoredMessage) = appendMessage(c, K_INBOX, m, MAX_INBOX)
 
+    /**
+     * Такой же текст от того же устройства уже был недавно?
+     *
+     * Нужно после перезапуска: второй телефон присылает очередь сообщений
+     * заново, и старое не должно ни озвучиваться, ни попадать в «Сообщения»
+     * второй раз (именно из-за этого Джарвис читал журнал вслух).
+     */
+    fun duplicateIncoming(
+        c: Context,
+        from: String,
+        text: String,
+        windowMs: Long = 10 * 60_000L
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        return inbox(c).any {
+            it.incoming && it.deviceId == from && it.text.trim() == t && now - it.at <= windowMs
+        }
+    }
+
     fun addOutgoing(c: Context, m: StoredMessage) = appendMessage(c, K_OUTBOX, m, MAX_OUTBOX)
 
     /** Сообщения, которые не удалось отправить: их отправим после подключения. */
