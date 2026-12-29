@@ -1,8 +1,8 @@
 {
-  "version": "3.6.1",
-  "name": "Джарвис 3.6.1",
-  "notes": "3.6.1: сеть через защищённый туннель — Tailscale/WireGuard/ZeroTier, адрес туннеля в приглашении, роутер и UPnP по умолчанию не трогаем",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.1.apk",
-  "size": 2608030,
+  "version": "3.6.2",
+  "name": "Джарвис 3.6.2",
+  "notes": "3.6.2: голосовые в сети в десять раз легче — речь в AAC 24 кбит/с вместо несжатого WAV, пять секунд ~20 КБ вместо 213 КБ",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.2.apk",
+  "size": 2612126,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

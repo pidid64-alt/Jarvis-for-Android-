@@ -702,13 +702,15 @@ object NetHub {
     fun sendVoice(c: Context, deviceId: String, seconds: Int): String {
         val ctx = c.applicationContext
         val peer = NetStore.peer(ctx, deviceId) ?: return "Устройство не найдено, сэр."
-        val wav = VoiceNote.recordWav(seconds) ?: return "Не смог записать голосовое, сэр."
-        if (wav.size > 400_000) return "Запись слишком большая, сэр."
+        val clip = VoiceNote.recordClip(seconds) ?: return "Не смог записать голосовое, сэр."
+        if (clip.bytes.size > 400_000) return "Запись слишком большая, сэр."
         val msg = NetProtocol.make(
             NetProtocol.Type.VOICE_MESSAGE, NetStore.deviceId(ctx), deviceId,
             mapOf(
-                NetProtocol.Field.AUDIO to java.util.Base64.getEncoder().encodeToString(wav),
-                NetProtocol.Field.SECONDS to "${wav.size / 32_000}",
+                NetProtocol.Field.AUDIO to
+                    java.util.Base64.getEncoder().encodeToString(clip.bytes),
+                NetProtocol.Field.FORMAT to clip.format,
+                NetProtocol.Field.SECONDS to "${clip.seconds}",
                 NetProtocol.Field.NAME to Prefs.netDeviceName(ctx)
             )
         )
@@ -719,7 +721,10 @@ object NetHub {
         val conn = conns[deviceId]
         broadcast(ctx)
         return if (conn != null && conn.send(msg)) {
-            "Передал голосовое «${peer.name}», сэр."
+            // размер показываем: по нему видно, что AAC сработал (десятки КБ
+            // вместо сотен)
+            "Передал голосовое «${peer.name}» (${clip.wireSize() / 1024} КБ, " +
+                "${clip.seconds} сек.), сэр."
         } else {
             ensureReconnect(ctx)
             "«${peer.name}» не на связи — голосовое не отправлено."
@@ -1266,6 +1271,7 @@ object NetHub {
                     null
                 }
                 val text = "голосовое сообщение, $seconds сек."
+                val format = msg.field(NetProtocol.Field.FORMAT).ifBlank { "wav" }
                 if (NetStore.duplicateIncoming(ctx, msg.from, text)) {
                     logExchange("$peerName ↺ повтор голосового, пропустил")
                     broadcast(ctx)
@@ -1275,7 +1281,7 @@ object NetHub {
                     ctx, NetStore.StoredMessage(msg.from, peerName, text, msg.ts, true, msg.type.name)
                 )
                 if (bytes != null && bytes.size > 44) {
-                    val file = VoiceNote.save(ctx, bytes, "${msg.from}-${msg.ts}")
+                    val file = VoiceNote.save(ctx, bytes, "${msg.from}-${msg.ts}", format)
                     if (file != null) {
                         Notify.networkMessage(ctx, peerName, "Голосовое сообщение от «$peerName»")
                         if (!BriefingParse.inQuiet(System.currentTimeMillis(), Prefs.quiet(ctx))) {

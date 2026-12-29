@@ -59,7 +59,8 @@ object NetProtocol {
         const val NETWORK = "network"
         const val APP = "app"
         const val TITLE = "title"
-        const val AUDIO = "audio"      // base64 WAV
+        const val AUDIO = "audio"      // base64: AAC (ADTS) или WAV
+        const val FORMAT = "fmt"       // "aac" | "wav"
         const val SECONDS = "sec"
         const val REASON = "reason"
         const val HOST = "host"
