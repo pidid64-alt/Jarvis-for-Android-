@@ -42,6 +42,16 @@ object FarePilotRunner {
     /** Почему не вышло — эту причину слышит человек. */
     private var reason = ""
 
+    /** Прямоугольник найденной кнопки «Номер» и признак повторного касания. */
+    private var numberRect: android.graphics.Rect? = null
+    private var numberGestureRetried = false
+
+    /** Сетку из четырёх кнопок пробуем один раз за сессию. */
+    private var chipGridTapped = false
+
+    /** Сколько раз пробовали вписать номер в поле. */
+    private var fillTries = 0
+
     /**
      * Свой такт из службы (раз в 400 мс), независимо от событий Android:
      * на «нарисованных» экранах событий после нажатия может не быть вовсе.
@@ -75,6 +85,10 @@ object FarePilotRunner {
             stageAt = 0L
             swipes = 0
             reason = ""
+            numberRect = null
+            numberGestureRetried = false
+            chipGridTapped = false
+            fillTries = 0
             clicked.clear()
             log(service, "начал: пакет $pkg, номер ${FarePilot.code}")
         }
@@ -99,17 +113,31 @@ object FarePilotRunner {
         // и нижние листы часто живут в отдельном окне, и в активном дереве
         // нужной кнопки просто нет.
         val nodes = ArrayList<AccessibilityNodeInfo>()
-        val seen = HashSet<AccessibilityNodeInfo>()
-        for (root in rootsOf(service)) {
-            if (!seen.add(root)) continue
-            walk(root, nodes, 0)
+        try {
+            val seen = HashSet<AccessibilityNodeInfo>()
+            for (root in rootsOf(service)) {
+                if (!seen.add(root)) continue
+                walk(root, nodes, 0)
+            }
+            if (nodes.isEmpty()) {
+                reason = "нет окон"
+                logEmpty(service)
+                retry(service)
+                return
+            }
+            act(service, nodes)
+        } finally {
+            // Каждый узел держит ссылку на живое окно. Если их не отпускать,
+            // четыре раза в секунду копится память — из-за этого графический
+            // интерфейс и перезагружался.
+            for (n in nodes) {
+                try { n.recycle() } catch (e: Throwable) { }
+            }
         }
-        if (nodes.isEmpty()) {
-            reason = "нет окон"
-            logEmpty(service)
-            retry(service)
-            return
-        }
+    }
+
+    /** Один шаг по уже собранному дереву экрана. */
+    private fun act(service: AccessibilityService, nodes: List<AccessibilityNodeInfo>) {
 
         val code = FarePilot.code
         val texts = ArrayList<String>(nodes.size)
@@ -133,13 +161,23 @@ object FarePilotRunner {
         when (step) {
             FarePilot.Step.DONE -> finish(service, true)
             FarePilot.Step.FILL -> {
-                if (field != null && fill(field, code)) {
+                if (field != null && fillField(service, field, code)) {
                     log(service, "вписал номер в поле")
                     stage = FarePilot.Stage.DONE
                     finish(service, true)
                 } else {
-                    log(service, "поле есть, но записать не вышло")
-                    retry(service)
+                    fillTries++
+                    log(
+                        service,
+                        "поле есть, но записать не вышло (попытка $fillTries), " +
+                            "в поле: \"${fieldText?.take(12)}\", hint: \"${hintOf(field)}\""
+                    )
+                    if (fillTries >= 4) {
+                        reason = "поле не приняло номер"
+                        finish(service, false)
+                    } else {
+                        nextAt = SystemClock.elapsedRealtime() + FarePilot.STEP_DELAY_MS
+                    }
                 }
             }
             FarePilot.Step.OPEN_NUMBER -> {
@@ -182,6 +220,29 @@ object FarePilotRunner {
                         reason = "нет кнопки"
                         retry(service)
                     }
+                } else if (stage == FarePilot.Stage.FILL && numberRect != null &&
+                    !numberGestureRetried && waited > 1_500
+                ) {
+                    // «Номер» нажался «программно», но Avtobys его не услышал —
+                    // жмём ещё раз настоящим касанием по тому же месту.
+                    numberGestureRetried = true
+                    val r = numberRect!!
+                    log(service, "повторяю «Номер» настоящим касанием (${r.centerX()}, ${r.centerY()})")
+                    if (tap(service, r.centerX(), r.centerY())) {
+                        actions++
+                        nextAt = SystemClock.elapsedRealtime() + FarePilot.STEP_DELAY_MS * 2
+                    } else {
+                        retry(service)
+                    }
+                } else if (stage == FarePilot.Stage.FIND_NUMBER && waited > 1_800 &&
+                    !chipGridTapped
+                ) {
+                    // Текста «Номер» в дереве нет и соседних подписей тоже:
+                    // считаем сетку из четырёх кнопок по их прямоугольникам и
+                    // жмём четвёртую — это «Номер» (QR и Bluetooth сверху,
+                    // NFC и Номер снизу).
+                    chipGridTapped = true
+                    tapChipGridByLayout(service, nodes)
                 } else if (stage == FarePilot.Stage.FIND_NUMBER && hasChipAnchors(nodes)) {
                     // «Номер» в дереве нет, но соседние кнопки видны — жмём по месту
                     tapNumberByLayout(service, nodes)
@@ -367,6 +428,13 @@ object FarePilotRunner {
             log(service, "«$target» уже нажимал — второй раз не жму")
             return true
         }
+        if (target == "Номер") {
+            val r = android.graphics.Rect()
+            try {
+                node.getBoundsInScreen(r)
+            } catch (e: Throwable) { }
+            if (r.width() > 0 && r.height() > 0) numberRect = r
+        }
         if (click(service, node)) {
             clicked[target] = times + 1
             actions++
@@ -451,7 +519,13 @@ object FarePilotRunner {
         }
     }
 
-    /** Одиночное нажатие в точке — жест службы спец. возможностей. */
+    /**
+     * Одиночное нажатие в точке — жест службы спец. возможностей.
+     *
+     * Android может и отменить жест (системная зона, анимация, заблокированный
+     * экран). Раньше мы этого не видели и считали, что нажали, — теперь отмена
+     * попадает в «Журнал оплаты».
+     */
     private fun tap(service: AccessibilityService, x: Int, y: Int): Boolean = try {
         val path = android.graphics.Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         service.dispatchGesture(
@@ -462,11 +536,128 @@ object FarePilotRunner {
                     )
                 )
                 .build(),
-            null, null
+            object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gesture: android.accessibilityservice.GestureDescription?) {
+                    log(service, "жест ($x, $y) доставлен")
+                }
+
+                override fun onCancelled(gesture: android.accessibilityservice.GestureDescription?) {
+                    log(service, "жест ($x, $y) ОТМЕНЁН системой")
+                }
+            },
+            null
         )
         true
     } catch (e: Throwable) {
+        log(service, "жест не отправился: ${e.message?.take(40)}")
         false
+    }
+
+    /** Подсказка поля ввода — по ней видно, то ли это поле. */
+    private fun hintOf(node: AccessibilityNodeInfo?): String = try {
+        node?.hintText?.toString() ?: ""
+    } catch (e: Throwable) {
+        ""
+    }
+
+    /** Похоже ли поле на поле номера поездки. */
+    private fun looksLikeCodeField(node: AccessibilityNodeInfo): Boolean {
+        val hint = FarePilot.norm(hintOf(node))
+        if (hint.isNotEmpty() &&
+            (hint.contains("номер") || hint.contains("код") || hint.contains("5"))
+        ) return true
+        val text = FarePilot.norm(try { node.text?.toString() } catch (e: Throwable) { null })
+        return text.contains("номер") || text.contains("код")
+    }
+
+    /**
+     * Вписать номер: сначала настоящее касание по полю (человек тоже сначала
+     * нажимает поле), потом фокус и ACTION_SET_TEXT. Успех — только если текст
+     * действительно оказался в поле: раньше «успехом» считался сам вызов.
+     */
+    private fun fillField(service: AccessibilityService, field: AccessibilityNodeInfo, code: String): Boolean {
+        tapCenterOf(service, field)
+        try {
+            field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        } catch (e: Throwable) { }
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, code)
+        }
+        try {
+            field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        } catch (e: Throwable) {
+            return false
+        }
+        val now = try { field.text?.toString() } catch (e: Throwable) { null }
+        if (FarePilot.fieldHolds(now, code)) {
+            if (!looksLikeCodeField(field)) {
+                log(service, "вписал в поле без подсказки номера — проверьте, то ли это поле")
+            }
+            return true
+        }
+        // второй заход: фокус + посимвольно через те же ACTION_SET_TEXT
+        return try {
+            field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            FarePilot.fieldHolds(try { field.text?.toString() } catch (e: Throwable) { null }, code)
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Сетка из четырёх кнопок оплаты (QR, Bluetooth, NFC, Номер).
+     *
+     * Когда в дереве нет ни одной подписи (всё нарисовано картинками),
+     * считаем прямоугольники кликабельных карточек: две сверху, две снизу.
+     * Четвёртая по порядку — «Номер». Нижнюю панель и «липкие» кнопки
+     * (там могут быть денежные) в расчёт не берём.
+     */
+    private fun tapChipGridByLayout(service: AccessibilityService, nodes: List<AccessibilityNodeInfo>) {
+        val m = service.resources.displayMetrics
+        val w = m.widthPixels
+        val h = m.heightPixels
+        val cards = ArrayList<android.graphics.Rect>()
+        for (n in nodes) {
+            val clickable = try { n.isClickable } catch (e: Throwable) { false }
+            if (!clickable) continue
+            val r = android.graphics.Rect()
+            try {
+                n.getBoundsInScreen(r)
+            } catch (e: Throwable) {
+                continue
+            }
+            if (r.width() <= 0 || r.height() <= 0) continue
+            if (r.width() < w * 0.20 || r.width() > w * 0.72) continue
+            if (r.height() < h * 0.05 || r.height() > h * 0.30) continue
+            if (r.top < h * 0.10 || r.bottom > h * 0.86) continue
+            // убираем вложенные: одна карточка — один прямоугольник
+            var overlaps = false
+            for (c in cards) {
+                if (android.graphics.Rect.intersects(c, r)) overlaps = true
+            }
+            if (!overlaps) cards.add(r)
+        }
+        if (cards.size < 4) {
+            log(service, "сетку карточек не разобрал: нашёл ${cards.size} (жду и пробую лист)")
+            return
+        }
+        val order = FarePilot.gridOrder(cards.map { it.centerX() to it.centerY() }, h)
+        val (targetX, targetY) = order[3]
+        log(
+            service,
+            "нет подписей — жму четвёртую карточку сетки: ($targetX, " +
+                "$targetY), всего карточек ${cards.size}"
+        )
+        if (tap(service, targetX, targetY)) {
+            clicked["Номер"] = 1
+            actions++
+            stage = FarePilot.Stage.FILL
+            stageAt = SystemClock.elapsedRealtime()
+            nextAt = stageAt + FarePilot.STEP_DELAY_MS * 3
+        } else {
+            retry(service)
+        }
     }
 
     private fun giveUp(service: AccessibilityService, why: String) {
