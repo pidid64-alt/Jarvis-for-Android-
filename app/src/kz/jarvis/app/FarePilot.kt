@@ -230,7 +230,49 @@ object FarePilot {
             "кнопка: подтверждение платежа. Её нажимаете вы."
 
     /** Что сказать, если автозаполнение не получилось. */
-    fun failedSpeech(): String =
-        "Не смог сам вписать номер, сэр. Он в буфере обмена: в Avtobys «Оплата» → " +
-            "«Номер» → вставьте."
+    fun failedSpeech(reason: String = ""): String {
+        val why = when {
+            reason.isBlank() -> ""
+            reason == "нет окон" ->
+                " Окно Avtobys мне не видно — проверьте, что служба «Джарвис — " +
+                    "автоотправка» включена и Avtobys открылся."
+            reason == "нет кнопки" ->
+                " Кнопку «Номер» на экране не нашёл — она могла быть ниже, " +
+                    "попробуйте ещё раз, я подтяну лист."
+            else -> " Причина: $reason."
+        }
+        return "Не смог сам вписать номер, сэр.$why Он в буфере обмена: в Avtobys " +
+            "«Оплата» → «Номер» → вставьте."
+    }
+
+    // -------------------------------------------------- вкладки вслепую
+
+    /** У Avtobys пять вкладок снизу: Avtobys, Маршруты, Оплата, Уведомления, Профиль. */
+    const val BOTTOM_TABS = 5
+
+    /** «Оплата» — третья из пяти, то есть ровно по центру экрана. */
+    const val PAYMENT_TAB_INDEX = 2
+
+    /** X центра вкладки по ширине экрана: для «Оплаты» это середина. */
+    fun bottomTabX(width: Int, index: Int = PAYMENT_TAB_INDEX, tabs: Int = BOTTOM_TABS): Int {
+        if (width <= 0 || tabs <= 0) return width / 2
+        val i = index.coerceIn(0, tabs - 1)
+        return width * (2 * i + 1) / (2 * tabs)
+    }
+
+    /**
+     * Пора ли нажать нижнюю вкладку «Оплата» вслепую.
+     *
+     * Нужно, когда вкладки отрисованы картинками: текста «Оплата» в дереве
+     * нет, кнопок «QR/Bluetooth/NFC/Номер» тоже, и служба просто стоит.
+     * Ждём 2,5 секунды — интерфейс успевает отрисоваться — и жмём центр
+     * нижней панели: вкладки деньги не двигают, поэтому это безопасно.
+     */
+    fun blindPaymentTab(seen: List<String>, elapsedMs: Long): Boolean {
+        if (elapsedMs < 2500) return false
+        val hasPayment = seen.any { canClick(it, "Оплата") }
+        val hasNumber = seen.any { canClick(it, "Номер") || looksLikeNumberLabel(it) }
+        val hasAnchor = seen.any { chipAnchor(it) != null }
+        return !hasPayment && !hasNumber && !hasAnchor
+    }
 }

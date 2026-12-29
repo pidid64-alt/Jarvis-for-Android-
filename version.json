@@ -1,8 +1,8 @@
 {
-  "version": "3.4.5",
-  "name": "Джарвис 3.4.5",
-  "notes": "Автообновление: проверка каждые 30 минут в приложении и раз в 6 часов в фоне, новая версия скачивается сразу и открывается установщик без диалога. Из фона — уведомление «готово к установке».",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.5.apk",
-  "size": 2579358,
+  "version": "3.4.6",
+  "name": "Джарвис 3.4.6",
+  "notes": "3.4.6: кнопки «Оплата» и «Номер» в Avtobys — флаг IncludeNotImportantViews, свой такт опроса экрана каждые 400 мс, нажатие жестом, вкладка «Оплата» вслепую, отправка журнала оплаты",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.4.6.apk",
+  "size": 2583454,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

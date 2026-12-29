@@ -1481,6 +1481,45 @@ fun main() {
         FarePilot.filledSpeech("45217").contains("подтверждение") &&
             FarePilot.filledSpeech("45217").contains("вы"))
     check("если не вышло — номер в буфере", true, FarePilot.failedSpeech().contains("буфере"))
+    check(
+        "не вышло без окон — говорим про службу",
+        true,
+        FarePilot.failedSpeech("нет окон").contains("служба")
+    )
+    check(
+        "не вышло из-за кнопки — говорим про «Номер»",
+        true,
+        FarePilot.failedSpeech("нет кнопки").contains("Номер")
+    )
+    check(
+        "не вышло с причиной — причина в тексте",
+        true,
+        FarePilot.failedSpeech("вкладка").contains("Причина: вкладка")
+    )
+    check("«Оплата» — центр нижней панели из пяти вкладок", 540, FarePilot.bottomTabX(1080))
+    check("узкий экран — всё равно центр", 360, FarePilot.bottomTabX(720))
+    check("нулевая ширина не роняет", 0, FarePilot.bottomTabX(0))
+    check(
+        "вкладки без текста — жмём центр панели",
+        true,
+        FarePilot.blindPaymentTab(listOf("Avtobys", "Баланс 120 ₸"), 3_000)
+    )
+    check("рано жать нельзя", false, FarePilot.blindPaymentTab(listOf("Avtobys"), 1_000))
+    check(
+        "текст «Оплата» виден — вслепую не жмём",
+        false,
+        FarePilot.blindPaymentTab(listOf("Оплата", "Маршруты"), 5_000)
+    )
+    check(
+        "«Номер» виден — вслепую не жмём",
+        false,
+        FarePilot.blindPaymentTab(listOf("Номер билета"), 5_000)
+    )
+    check(
+        "кнопки QR видны — вслепую не жмём",
+        false,
+        FarePilot.blindPaymentTab(listOf("QR", "Bluetooth"), 5_000)
+    )
 
 
     println("== Оплата проезда: похожие подписи и стадии ==")

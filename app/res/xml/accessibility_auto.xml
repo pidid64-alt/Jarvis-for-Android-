@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Спец. возможность «Джарвис — автоотправка»: жмёт «Отправить» в WhatsApp
-     и системные жесты «Назад»/«Домой» по команде «закрой это». -->
+<!-- Спец. возможность «Джарвис — автоотправка»: жмёт «Отправить» в WhatsApp,
+     системные жесты «Назад»/«Домой» и кнопки «Оплата» → «Номер» в приложении
+     оплаты проезда.
+
+     flagIncludeNotImportantViews — ключевой: без него узлы, которые
+     разработчик Avtobys пометил как «неважные для доступности» (а так делают
+     почти все Compose/кастомные экраны), в дерево не попадают, и кнопки
+     «Оплата»/«Номер» для службы просто не существует.
+
+     typeViewClicked/typeViewScrolled — события о нажатиях и прокрутке: после
+     первого нажатия Avtobys часто молчит, а нам нужно понять, что экран
+     сменился. Плюс у службы есть свой такт (AutoSendService.pilotTick). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewClicked|typeViewScrolled|typeViewFocused"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews|flagRequestEnhancedWebAccessibility"
     android:canRetrieveWindowContent="true"
     android:canPerformGestures="true"
     android:description="@string/auto_send_a11y_desc"
-    android:notificationTimeout="150"
+    android:notificationTimeout="100"
     android:settingsActivity="kz.jarvis.app.SettingsActivity" />
