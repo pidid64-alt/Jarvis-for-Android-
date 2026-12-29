@@ -86,6 +86,9 @@ object CommandEngine {
             return Outcome("Слушаюсь, сэр.", stopTts = true, silent = true)
         }
 
+        // ---------- входящий звонок WhatsApp: «ответить», «отклонить», «положи» ----------
+        callAction(ctx, s)?.let { return it }
+
         greeting(s)?.let { return it }
 
         // ---------- отложенные подтверждения: календарь и выбор контакта ----------
@@ -386,6 +389,7 @@ object CommandEngine {
             • «что сегодня по плану», «что у меня завтра», «добавь встречу завтра в 15:00» — секретарь
             • «позвони маме со второй сим», «какие пропущенные звонки», «заверши звонок»
             • «позвони по ватсапу Айгуль», «видеозвонок в ватсап маме»
+            • звонят в WhatsApp: «ответить», «отклони», «положи звонок» — трубку беру сам
             • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
             • «на втором телефоне включи фонарик», «по сети будильник на 7:30»
             • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
@@ -1795,6 +1799,33 @@ object CommandEngine {
             return Outcome("Открываю браузер.", Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).withTask(ctx))
         }
         return Outcome("Не нашёл приложение «$t», сэр.")
+    }
+
+    // ------------------------------------------------- входящие звонки WhatsApp
+
+    /**
+     * «Ответить», «отклонить», «положи звонок» — но только когда звонок
+     * действительно идёт: иначе «да» и «нет» остаются обычными словами.
+     *
+     * Сами кнопки жмёт служба спец. возможностей ([AutoSendService]); здесь
+     * только слово человека и ответ голосом.
+     */
+    private fun callAction(ctx: Context, s: String): Outcome? {
+        val ringing = WaCallIncoming.ringing()
+        val inCall = WaCallIncoming.inCall()
+        if (!ringing && !inCall) return null
+        val said = WaCallIncoming.said(s, ringing, inCall)
+        if (said == WaCallIncoming.Action.NONE) return null
+        val who = WaCallIncoming.callerName
+        if (!AutoSend.enabled(ctx)) return Outcome(WaCallIncoming.needServiceSpeech())
+        WaCallIncoming.request(said)
+        return when (said) {
+            WaCallIncoming.Action.ANSWER ->
+                Outcome(WaCallIncoming.answeredSpeech(who), endDialog = true)
+            WaCallIncoming.Action.DECLINE ->
+                Outcome(WaCallIncoming.declinedSpeech(who), endDialog = true)
+            else -> Outcome(WaCallIncoming.hungUpSpeech(who), endDialog = true)
+        }
     }
 
     // --------------------------------------- отложенные действия и выбор

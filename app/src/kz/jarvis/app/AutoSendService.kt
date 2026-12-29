@@ -43,10 +43,18 @@ class AutoSendService : AccessibilityService() {
                     FarePilotRunner.tick(this@AutoSendService)
                 } catch (e: Throwable) { }
             }
+            // Звонок: пока идёт входящий или есть просьба «ответить/положи»,
+            // смотрим экран часто — событий от WhatsApp можно и не дождаться.
+            val callBusy = try { WaCallIncoming.busy() } catch (e: Throwable) { false }
+            if (callBusy && Prefs.callAnnounce(this@AutoSendService)) {
+                try {
+                    handleWaCall()
+                } catch (e: Throwable) { }
+            }
             // В покое такт редкий: обход дерева — не бесплатное удовольствие,
             // а держать его на главном потоке нельзя, интерфейс дёргается.
             try {
-                pilotHandler?.postDelayed(this, if (active) TICK_MS else IDLE_MS)
+                pilotHandler?.postDelayed(this, if (active || callBusy) TICK_MS else IDLE_MS)
             } catch (e: Throwable) { }
         }
     }
@@ -82,6 +90,15 @@ class AutoSendService : AccessibilityService() {
             } catch (e: Throwable) { }
         }
         val type = event.eventType
+        // Входящий звонок WhatsApp: окно звонка приходит как смена окна, а
+        // кнопки «Ответить»/«Отклонить» — как смена содержимого.
+        if (Prefs.callAnnounce(this) && (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b")) {
+            if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || WaCallIncoming.busy()) {
+                try {
+                    handleWaCall()
+                } catch (e: Throwable) { }
+            }
+        }
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) return
@@ -190,6 +207,139 @@ class AutoSendService : AccessibilityService() {
         }
         walk(node)
         return out.toString()
+    }
+
+    // ------------------------------------------------ входящие звонки WhatsApp
+
+    /**
+     * Экран звонка WhatsApp: объявить входящий и нажать трубку по слову.
+     *
+     * Порядок: смотрим, что за экран (звонок/разговор), говорим «сэр, вам
+     * звонит мама. Ответить?» один раз на звонок, а дальше выполняем просьбу
+     * человека: «ответить» → кнопка «Ответить», «отклонить» → «Отклонить»,
+     * «положи звонок» → «Завершить».
+     */
+    private fun handleWaCall() {
+        val root = try { rootInActiveWindow } catch (e: Throwable) { null } ?: return
+        val pkg = try { root.packageName?.toString() } catch (e: Throwable) { null }.orEmpty()
+        if (!WaCall.PACKAGES.any { it.first == pkg }) return
+        val labels = labelsOf(root)
+        if (labels.isEmpty()) return
+        val call = WaCallIncoming.screen(labels)
+        val name = if (call == WaCallIncoming.Call.RINGING) WaCallIncoming.caller(labels) else ""
+        WaCallIncoming.observe(call, name)
+
+        if (WaCallIncoming.needAnnounce()) {
+            AutoLog.add(this, "звонок: входящий от «${WaCallIncoming.callerName}»")
+            say(WaCallIncoming.announce(WaCallIncoming.callerName))
+            return
+        }
+
+        val want = WaCallIncoming.take()
+        if (want == WaCallIncoming.Action.NONE) return
+        val (hints, word) = when (want) {
+            WaCallIncoming.Action.ANSWER -> WaCallIncoming.ANSWER_HINTS to "ответить"
+            WaCallIncoming.Action.DECLINE -> WaCallIncoming.DECLINE_HINTS to "отклонить"
+            WaCallIncoming.Action.HANGUP -> WaCallIncoming.HANGUP_HINTS to "положи"
+            WaCallIncoming.Action.NONE -> return
+        }
+        val hit = pressByLabel(root, hints)
+        AutoLog.add(
+            this,
+            "звонок: просьба «$word», кнопка ${if (hit) "нажата" else "не найдена"}"
+        )
+        if (!hit) say(WaCallIncoming.notFoundSpeech(word))
+    }
+
+    /** Подписи экрана: текст и contentDescription всех видимых узлов. */
+    private fun labelsOf(root: AccessibilityNodeInfo): List<String> {
+        val out = ArrayList<String>()
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 30 || out.size > 120) return
+            try {
+                n.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+            } catch (e: Throwable) { }
+            try {
+                n.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out.add(it) }
+            } catch (e: Throwable) { }
+            val count = try { n.childCount } catch (e: Throwable) { 0 }
+            for (i in 0 until count) {
+                val ch = try { n.getChild(i) } catch (e: Throwable) { null } ?: continue
+                walk(ch, depth + 1)
+            }
+        }
+        walk(root, 0)
+        return out
+    }
+
+    /**
+     * Нажать кнопку по подписи. Сначала ACTION_CLICK по кликабельному предку,
+     * потом настоящее касание по центру — кнопки звонка часто нарисованы
+     * иконками и не отвечают на программный клик.
+     */
+    private fun pressByLabel(root: AccessibilityNodeInfo, hints: List<String>): Boolean {
+        var found: AccessibilityNodeInfo? = null
+        fun walk(n: AccessibilityNodeInfo, depth: Int) {
+            if (found != null || depth > 30) return
+            val text = try { n.text?.toString() } catch (e: Throwable) { null }
+            val desc = try { n.contentDescription?.toString() } catch (e: Throwable) { null }
+            if (WaCallIncoming.isLabel(text, hints) || WaCallIncoming.isLabel(desc, hints)) {
+                found = n
+                return
+            }
+            val count = try { n.childCount } catch (e: Throwable) { 0 }
+            for (i in 0 until count) {
+                val ch = try { n.getChild(i) } catch (e: Throwable) { null } ?: continue
+                walk(ch, depth + 1)
+            }
+        }
+        walk(root, 0)
+        var node: AccessibilityNodeInfo? = found ?: return false
+        var depth = 0
+        while (node != null && depth < 6) {
+            if (try { node.isClickable } catch (e: Throwable) { false }) {
+                if (try { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) } catch (e: Throwable) { false }) {
+                    return true
+                }
+                break
+            }
+            node = try { node.parent } catch (e: Throwable) { null }
+            depth++
+        }
+        val target = node ?: found ?: return false
+        val rect = android.graphics.Rect()
+        try {
+            target.getBoundsInScreen(rect)
+        } catch (e: Throwable) {
+            return false
+        }
+        if (rect.width() <= 0 || rect.height() <= 0) return false
+        // настоящее касание: так WhatsApp отвечает на нажатие иконки
+        return try {
+            val path = android.graphics.Path().apply {
+                moveTo(rect.centerX().toFloat(), rect.centerY().toFloat())
+            }
+            dispatchGesture(
+                android.accessibilityservice.GestureDescription.Builder()
+                    .addStroke(
+                        android.accessibilityservice.GestureDescription.StrokeDescription(
+                            path, 0, 90
+                        )
+                    )
+                    .build(),
+                null, null
+            )
+            true
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /** Что служба говорит голосом Джарвиса. */
+    private fun say(text: String) {
+        try {
+            if (Prefs.ttsOn(this)) Speaker.once(applicationContext, text)
+        } catch (e: Throwable) { }
     }
 
     /**
