@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="52"
-    android:versionName="3.6.5">
+    android:versionCode="53"
+    android:versionName="3.6.6">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Камера: один кадр по команде «посмотри вокруг», только из видимого окна -->
@@ -209,7 +209,8 @@
             android:exported="false"
             android:label="Созвон Джарвиса"
             android:launchMode="singleTask"
-            android:showOnLockScreen="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:excludeFromRecents="true" />
 
         <!-- Узел сети Джарвисов: только локальная сеть, соединение шифруется -->

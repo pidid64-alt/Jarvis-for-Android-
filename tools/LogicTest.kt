@@ -2016,6 +2016,17 @@ fun main() {
         check("интервал при нуле — 1 кадр/с", 1000L, NetStream.frameInterval(0))
         check("кадр 300 КБ — слишком большой", true, NetStream.frameTooBig(300_000))
         check("кадр 40 КБ — в норме", false, NetStream.frameTooBig(40_000))
+        // Настоящая причина «чёрного экрана» в созвоне: служба снимала кадр в
+        // 1280 точек и 65 %, это 250-400 КБ — больше предела сети, и каждый
+        // кадр отбрасывался. Для созвона просим 540 и 45 %.
+        check("для созвона просим 540 точек", 540, NetStream.pick(1080, 2400).width)
+        check("и качество 45", 45, NetStream.pick(1080, 2400).quality)
+        check("сторона кадра ограничена сверху", 1920, NetStream.shotSide(5000))
+        check("сторона кадра ограничена снизу", 320, NetStream.shotSide(10))
+        check("качество ограничено сверху", 95, NetStream.shotQuality(100))
+        check("качество ограничено снизу", 20, NetStream.shotQuality(1))
+        check("разумные значения не меняются", 540, NetStream.shotSide(540))
+        check("качество 45 не меняется", 45, NetStream.shotQuality(45))
         check("пустой кадр не отправляем", true, NetStream.frameTooBig(0))
         check("кусок голоса 100 мс", 3_200, NetStream.audioChunkBytes())
         check("100 мс из 3200 байт", 100, NetStream.audioChunkMs(3_200))

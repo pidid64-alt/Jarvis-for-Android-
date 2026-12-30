@@ -55,6 +55,12 @@ object NetStream {
         return Media(targetWidth, h, 45, fps.coerceIn(1, MAX_FPS))
     }
 
+    /** Длинная сторона кадра при съёмке: не даём случайно попросить гиганта. */
+    fun shotSide(maxSide: Int): Int = maxSide.coerceIn(320, 1920)
+
+    /** Качество JPEG при съёмке: ниже 20 — каша, выше 95 — лишний вес. */
+    fun shotQuality(quality: Int): Int = quality.coerceIn(20, 95)
+
     /** Сколько миллисекунд между кадрами. */
     fun frameInterval(fps: Int): Long = 1000L / fps.coerceIn(1, MAX_FPS)
 

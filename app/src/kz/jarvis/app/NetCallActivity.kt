@@ -42,6 +42,8 @@ class NetCallActivity : Activity() {
     }
 
     private val ui = Handler(Looper.getMainLooper())
+    private var askedScreen = false
+    private var deniedScreen = false
     private lateinit var video: ImageView
     private lateinit var status: TextView
     private lateinit var actions: LinearLayout
@@ -62,7 +64,11 @@ class NetCallActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         build()
-        if (NetCall.state == NetStream.State.CALLING) askScreenPermission()
+        if (NetCall.state == NetStream.State.CALLING ||
+            (NetCall.state == NetStream.State.ACTIVE && !NetCall.sharingScreen)
+        ) {
+            askScreenPermission()
+        }
         NetCall.checkTimeout(this)
         ui.postDelayed(tick, 150)
     }
@@ -171,6 +177,8 @@ class NetCallActivity : Activity() {
 
     /** Разрешение системы на показ своего экрана. */
     private fun askScreenPermission() {
+        if (askedScreen) return
+        askedScreen = true
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
@@ -184,7 +192,10 @@ class NetCallActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_PROJECTION) return
         if (resultCode != RESULT_OK || data == null) {
-            NetCall.lastErrorHint(NetStream.noScreenSpeech())
+            deniedScreen = true
+            NetCall.noteScreenDenied(this)
+            // честно сообщаем второму телефону: экрана не будет
+            NetHub.tellNoScreen(this)
             return
         }
         ScreenCaptureService.start(this, resultCode, data)
@@ -207,9 +218,9 @@ class NetCallActivity : Activity() {
             NetStream.State.CALLING -> status.text = "Созываю «${NetCall.peerName}»…"
             NetStream.State.RINGING -> status.text = "Созвон от «${NetCall.peerName}». Ответить?"
             NetStream.State.ACTIVE -> status.text = if (NetCall.muted) {
-                "На связи · микрофон выключен"
+                "На связи · микрофон выключен\n" + screenLine()
             } else {
-                "На связи с «${NetCall.peerName}»"
+                "На связи с «${NetCall.peerName}»\n" + screenLine()
             }
         }
         if (actions.childCount == 0) rebuildActions()
@@ -233,11 +244,35 @@ class NetCallActivity : Activity() {
                 }
             }
         }
-        if (NetCall.state == NetStream.State.ACTIVE && NetCall.lastFrame == null &&
+        if (NetCall.state == NetStream.State.ACTIVE && NetCall.framesReceived == 0 &&
             System.currentTimeMillis() - startedWatcher() > 6_000
         ) {
-            status.text = "На связи · экран пока не пришёл"
+            status.text = "На связи · экрана нет: ${whyNoScreen()}"
         }
+    }
+
+    /**
+     * Строка про экран: кто показывает и сколько кадров прошло. Раньше при
+     * «чёрном экране» нельзя было понять, снимается ли кадр вообще.
+     */
+    private fun screenLine(): String = when {
+        NetCall.framesReceived > 0 ->
+            "экран второго телефона · кадров ${NetCall.framesReceived}"
+        NetCall.sharingScreen && NetCall.framesSent > 0 ->
+            "показываю свой экран · кадров ${NetCall.framesSent} " +
+                "(${NetCall.lastFrameBytes / 1024} КБ)"
+        NetCall.sharingScreen && NetCall.deniedScreenHint ->
+            "свой экран показать не могу: нет разрешения"
+        NetCall.sharingScreen && NetCall.tooBigFramesHint ->
+            "кадры не влезают в предел сети — уменьшаю"
+        else -> "экран пока не пришёл"
+    }
+
+    /** Почему кадров нет — по счётчикам, а не на глаз. */
+    private fun whyNoScreen(): String = when {
+        NetCall.deniedScreenHint || deniedScreen -> "у второго телефона нет разрешения на экран"
+        NetCall.tooBigFramesHint -> "кадры второго телефона больше предела сети"
+        else -> "экран второго телефона не меняется или разрешение не выдано"
     }
 
     private var enteredAt = 0L

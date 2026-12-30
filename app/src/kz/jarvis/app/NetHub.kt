@@ -840,6 +840,30 @@ object NetHub {
         return "Отложенное голосовое ушло «${peer.name}», сэр."
     }
 
+    /**
+     * Сказать второму телефону правду: экрана не будет.
+     *
+     * Иначе на той стороне человек видит чёрный прямоугольник и не понимает,
+     * это связь, разрешение или его собственный телефон.
+     */
+    fun tellNoScreen(c: Context) {
+        val ctx = c.applicationContext
+        val peer = NetCall.peerId
+        if (peer.isBlank()) return
+        try {
+            conns[peer]?.send(
+                NetProtocol.make(
+                    NetProtocol.Type.NOTIFICATION, NetStore.deviceId(ctx), peer,
+                    mapOf(
+                        NetProtocol.Field.TITLE to Prefs.netDeviceName(ctx),
+                        NetProtocol.Field.TEXT to "не могу показать экран: нет разрешения системы"
+                    )
+                )
+            )
+            logExchange("сеть: сообщил «${NetCall.peerName}», что экрана не будет")
+        } catch (e: Throwable) { }
+    }
+
     /** Памятка для экрана: что было с последним голосовым. */
     fun lastVoiceMemo(): String = lastVoiceMemoText
 

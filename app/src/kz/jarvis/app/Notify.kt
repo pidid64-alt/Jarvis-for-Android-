@@ -293,6 +293,8 @@ object Notify {
     }
 
     /** Сообщение от другого Джарвиса. */
+    private const val ID_CALL = 4242
+
     fun networkMessage(c: Context, deviceName: String, text: String) {
         val open = PendingIntent.getActivity(
             c, 22,
@@ -340,6 +342,38 @@ object Notify {
     }
 
     /** Служба анализа экрана: обязательное уведомление MediaProjection. */
+    /**
+     * Входящий созвон: нажатие открывает именно экран звонка.
+     *
+     * Раньше уведомление вело в «Сеть Джарвисов», и человек, приняв вызов,
+     * оставался без экрана второго телефона — казалось, что показ не работает.
+     */
+    fun incomingCall(c: Context, deviceName: String) {
+        val open = PendingIntent.getActivity(
+            c, 24,
+            Intent(c, NetCallActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n: Notification = Notification.Builder(c, CH_NETWORK)
+            .setSmallIcon(R.drawable.ic_mic_bg)
+            .setContentTitle("Созвон от «$deviceName»")
+            .setContentText("Откройте, чтобы ответить и увидеть экран второго телефона")
+            .setAutoCancel(true)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            c.getSystemService(NotificationManager::class.java).notify(ID_CALL, n)
+        } catch (e: Exception) { }
+    }
+
+    fun cancelCall(c: Context) {
+        try {
+            c.getSystemService(NotificationManager::class.java).cancel(ID_CALL)
+        } catch (e: Exception) { }
+    }
+
     fun screenService(c: Context): Notification =
         Notification.Builder(c, CH_SCREEN)
             .setSmallIcon(R.drawable.ic_mic_bg)

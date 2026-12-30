@@ -67,7 +67,18 @@ class ScreenCaptureService : Service() {
     private var width = 0
     private var height = 0
     private var density = 1
-    private val awaiting = ArrayDeque<(ByteArray?) -> Unit>()
+    /** Запрос кадра: свои размер и качество у каждого (снимок 1280, созвон 540). */
+    private class Shot(
+        val cb: (ByteArray?) -> Unit,
+        val maxSide: Int,
+        val quality: Int
+    ) {
+        @Volatile var done = false
+    }
+
+    private val awaiting = ArrayDeque<Shot>()
+    /** Последний кадр для каждого запрошенного размера: на неподвижном экране новых нет. */
+    private val lastBySide = HashMap<Int, ByteArray?>()
     private var lastFrame: ByteArray? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -144,27 +155,59 @@ class ScreenCaptureService : Service() {
      * Созвону некогда ждать: если экран не меняется, отдаём последний кадр
      * через 400 мс, иначе картинка «замерзала» бы на 2,5 секунды.
      */
-    fun capture(cb: (ByteArray?) -> Unit, timeoutMs: Long) {
+    fun capture(cb: (ByteArray?) -> Unit, timeoutMs: Long) =
+        capture(cb, timeoutMs, 1280, 65)
+
+    /**
+     * Кадр под конкретную задачу: [maxSide] — длинная сторона, [quality] — JPEG.
+     *
+     * Размер и качество важны: снимок для разбора идёт в 1280 точек, а кадр
+     * созвона обязан уложиться в предел сети (540 точек, 45 %) — иначе каждый
+     * кадр отбрасывался как слишком большой и второй телефон не видел ничего.
+     */
+    fun capture(cb: (ByteArray?) -> Unit, timeoutMs: Long, maxSide: Int, quality: Int) {
         ui.post {
             if (reader == null) {
-                cb(lastFrame)
+                cb(bestLast(maxSide))
                 return@post
             }
-            synchronized(awaiting) { awaiting.addLast(cb) }
-            // кадр придёт сам при изменении экрана; подтолкнём перерисовкой
-            if (awaiting.size == 1) {
-                ui.postDelayed({
-                    val still = synchronized(awaiting) { awaiting.isEmpty() }
-                    if (!still) {
-                        // кадр не пришёл за 2.5 с — отдаём последний известный
-                        val callbacks = synchronized(awaiting) {
-                            val list = awaiting.toList(); awaiting.clear(); list
-                        }
-                        for (f in callbacks) f(lastFrame)
-                    }
-                }, timeoutMs)
-            }
+            val shot = Shot(cb, NetStream.shotSide(maxSide), NetStream.shotQuality(quality))
+            synchronized(awaiting) { awaiting.addLast(shot) }
+            // совсем нечего отдать — просим систему перерисовать: на неподвижном
+            // экране MediaProjection сам кадров не присылает, и созвон начинался
+            // с пустоты
+            if (bestLast(shot.maxSide) == null) nudge()
+            ui.postDelayed({ give(shot) }, timeoutMs)
         }
+    }
+
+    /** Отдать ожидающему запросу последний известный кадр (или null). */
+    private fun give(shot: Shot) {
+        if (shot.done) return
+        shot.done = true
+        synchronized(awaiting) { awaiting.remove(shot) }
+        shot.cb(bestLast(shot.maxSide))
+    }
+
+    /** Последний кадр нужного размера, иначе любой — лучше, чем ничего. */
+    private fun bestLast(maxSide: Int): ByteArray? =
+        synchronized(lastBySide) {
+            lastBySide[maxSide] ?: lastBySide.entries
+                .filter { it.value != null }
+                .minByOrNull { kotlin.math.abs(it.key - maxSide) }?.value
+                ?: lastFrame
+        }
+
+    /**
+     * На неподвижном экране MediaProjection новых кадров не даёт. Просим
+     * перерисовать: resize тем же размером заставляет систему отдать кадр.
+     */
+    private fun nudge() {
+        try {
+            val d = display ?: return
+            if (width <= 0 || height <= 0) return
+            d.resize(width, height, density)
+        } catch (e: Exception) { }
     }
 
     private fun onFrame(r: ImageReader) {
@@ -173,7 +216,7 @@ class ScreenCaptureService : Service() {
         } catch (e: Exception) {
             return
         }
-        var jpeg: ByteArray? = null
+        var source: Bitmap? = null
         try {
             val plane = image.planes[0]
             val pixelStride = plane.pixelStride
@@ -184,27 +227,58 @@ class ScreenCaptureService : Service() {
             )
             bitmap.copyPixelsFromBuffer(plane.buffer)
             val cropped = Bitmap.createBitmap(bitmap, 0, 0, width, height)
-            val target = VisionPrompt.scaledSize(width, height, 1280)
-            val scaled = if (target.first == width && target.second == height) cropped
-            else Bitmap.createScaledBitmap(cropped, target.first, target.second, true)
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 65, out)
-            jpeg = out.toByteArray()
             if (bitmap != cropped) bitmap.recycle()
-            if (cropped != scaled) cropped.recycle()
-            if (scaled != cropped) scaled.recycle()
+            source = cropped
         } catch (e: Exception) {
             ScreenIntel.lastError = "Не смог прочитать кадр экрана: ${e.message?.take(80)}"
         } finally {
             try { image.close() } catch (e: Exception) { }
         }
-        lastFrame = jpeg
-        val callbacks = synchronized(awaiting) {
+        val shot = source
+        if (shot == null) return
+        val jobs = synchronized(awaiting) {
             val list = awaiting.toList()
             awaiting.clear()
             list
         }
-        for (cb in callbacks) cb(jpeg)
+        // кадр смотрят только по запросу: без запросов не жжём процессор
+        if (jobs.isEmpty()) {
+            if (!shot.isRecycled) shot.recycle()
+            return
+        }
+        try {
+            // один и тот же кадр — в нужном размере и качестве для каждого запроса
+            val sizes = jobs.map { it.maxSide }.distinct()
+            val encoded = HashMap<Int, ByteArray?>()
+            for (side in sizes) {
+                val quality = jobs.firstOrNull { it.maxSide == side }?.quality ?: 65
+                encoded[side] = encode(shot, side, quality)
+            }
+            synchronized(lastBySide) {
+                for ((side, bytes) in encoded) {
+                    if (bytes != null) lastBySide[side] = bytes
+                }
+            }
+            lastFrame = encoded.values.firstOrNull { it != null }
+            for (j in jobs) j.done = true
+            for (j in jobs) j.cb(encoded[j.maxSide])
+        } finally {
+            if (!shot.isRecycled) shot.recycle()
+        }
+    }
+
+    /** Сжать кадр под заданный размер и качество. */
+    private fun encode(source: Bitmap, maxSide: Int, quality: Int): ByteArray? = try {
+        val target = VisionPrompt.scaledSize(width, height, maxSide)
+        val scaled = if (target.first == source.width && target.second == source.height) source
+        else Bitmap.createScaledBitmap(source, target.first, target.second, true)
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        if (scaled !== source) scaled.recycle()
+        out.toByteArray()
+    } catch (e: Exception) {
+        ScreenIntel.lastError = "Не смог сжать кадр экрана: ${e.message?.take(80)}"
+        null
     }
 
     private fun promote() {
@@ -229,10 +303,13 @@ class ScreenCaptureService : Service() {
         reader = null
         try { projection?.stop() } catch (e: Exception) { }
         projection = null
-        val callbacks = synchronized(awaiting) {
+        val shots = synchronized(awaiting) {
             val list = awaiting.toList(); awaiting.clear(); list
         }
-        for (cb in callbacks) cb(lastFrame)
+        for (sh in shots) {
+            sh.done = true
+            sh.cb(bestLast(sh.maxSide))
+        }
     }
 
     override fun onDestroy() {
