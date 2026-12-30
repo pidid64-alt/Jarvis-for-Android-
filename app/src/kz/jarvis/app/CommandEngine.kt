@@ -2318,15 +2318,9 @@ object CommandEngine {
             }
             return Outcome(
                 "Записываю голосовое для «${target.name}», сэр. Говорите.",
-                async = { c, cb ->
-                    WakeWordService.pauseMic(c)
-                    try {
-                        Thread.sleep(350)
-                        cb(NetHub.sendVoice(c, target.deviceId, 5))
-                    } finally {
-                        WakeWordService.resumeMic(c)
-                    }
-                }
+                // микрофон на время записи забирает сам sendVoice — иначе
+                // служба распознавания и запись тянут его одновременно
+                async = { c, cb -> cb(NetHub.sendVoice(c, target.deviceId, 5)) }
             )
         }
 

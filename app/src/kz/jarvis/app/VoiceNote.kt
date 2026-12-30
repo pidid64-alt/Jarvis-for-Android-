@@ -357,6 +357,15 @@ object VoiceNote {
         }
     }
 
+    /** Последнее полученное голосовое: чтобы можно было проверить, что оно играет. */
+    fun lastFile(c: Context): File? = try {
+        val dir = File(c.filesDir, "voice_notes")
+        dir.listFiles()?.filter { it.isFile && it.length() > 200 }
+            ?.maxByOrNull { it.lastModified() }
+    } catch (e: Exception) {
+        null
+    }
+
     /** Сохраняет полученное голосовое во внутреннюю папку и возвращает файл. */
     fun save(c: Context, bytes: ByteArray, name: String, ext: String = "wav"): File? = try {
         val dir = File(c.filesDir, "voice_notes").apply { mkdirs() }

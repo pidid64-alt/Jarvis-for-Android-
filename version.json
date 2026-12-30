@@ -1,8 +1,8 @@
 {
-  "version": "3.6.4",
-  "name": "Джарвис 3.6.4",
-  "notes": "3.6.4: созвон в сети Джарвисов — видно экран второго телефона и слышно голос в обе стороны, принять или отклонить как обычный вызов",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.4.apk",
-  "size": 2628510,
+  "version": "3.6.5",
+  "name": "Джарвис 3.6.5",
+  "notes": "3.6.5: голосовые наконец доходят — ложные дубли убраны, вторая сторона подтверждает получение, при потере запись повторяется и не теряется",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.5.apk",
+  "size": 2636702,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

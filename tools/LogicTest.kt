@@ -2051,6 +2051,67 @@ fun main() {
             NetStream.statusLine(NetStream.State.RINGING, "v2424", false).contains("Ответить"))
     }
 
+    println("== Голосовые: приём без ложных дублей и подтверждение доставки ==")
+    run {
+        val now = 1_700_000_000_000L
+        // Главная причина «голосовые не доходят»: раньше дубль определяли по
+        // тексту «голосовое сообщение, 5 сек.», и все записи одинаковой длины
+        // от одного устройства молча отбрасывались.
+        val first = NetProtocol.voiceMark("dev-a-1000", now)
+        check("первое голосовое — новое", true,
+            NetProtocol.voiceIsNew(emptyList(), "dev-a-1000"))
+        check("то же голосовое — повтор", false,
+            NetProtocol.voiceIsNew(listOf(first), "dev-a-1000"))
+        check("второе голосовое той же длины — НОВОЕ", true,
+            NetProtocol.voiceIsNew(listOf(first), "dev-a-2000"))
+        check("метка несёт время", true, first.endsWith("|$now"))
+        check("старая метка выбрасывается", 0,
+            NetProtocol.freshVoiceMarks(listOf(NetProtocol.voiceMark("x", now - 3_600_000)), now).size)
+        check("свежая метка остаётся", 1,
+            NetProtocol.freshVoiceMarks(listOf(first), now + 60_000).size)
+        check("битая метка не ломает разбор", 0,
+            NetProtocol.freshVoiceMarks(listOf("мусор"), now).size)
+        check("пустой опознаватель — не повод отбрасывать", true,
+            NetProtocol.voiceIsNew(listOf(first), ""))
+
+        // повтор из очереди помечен — только его можно считать дублем
+        val replay = NetProtocol.make(
+            NetProtocol.Type.TEXT_MESSAGE, "a", "b",
+            mapOf(NetProtocol.Field.TEXT to "привет", NetProtocol.Field.AUTO to "1")
+        )
+        check("повтор из очереди распознан", true, NetProtocol.isReplay(replay))
+        val live = NetProtocol.make(
+            NetProtocol.Type.TEXT_MESSAGE, "a", "b",
+            mapOf(NetProtocol.Field.TEXT to "привет")
+        )
+        check("живое сообщение не считается повтором", false, NetProtocol.isReplay(live))
+
+        // подтверждение доставки и опознаватель переживают кодирование
+        val voice = NetProtocol.make(
+            NetProtocol.Type.VOICE_MESSAGE, "a", "b",
+            mapOf(
+                NetProtocol.Field.AUDIO to "AAAA", NetProtocol.Field.FORMAT to "aac",
+                NetProtocol.Field.SECONDS to "5", NetProtocol.Field.VID to "a-42"
+            )
+        )
+        val back = NetProtocol.decode(NetProtocol.encode(voice))
+        check("тип голосового сохранился", NetProtocol.Type.VOICE_MESSAGE, back?.type)
+        check("опознаватель сохранился", "a-42", back?.field(NetProtocol.Field.VID))
+        check("формат сохранился", "aac", back?.field(NetProtocol.Field.FORMAT))
+        val ack = NetProtocol.make(
+            NetProtocol.Type.VOICE_ACK, "b", "a",
+            mapOf(
+                NetProtocol.Field.OK to "1", NetProtocol.Field.SIZE to "15360",
+                NetProtocol.Field.VID to "a-42"
+            )
+        )
+        val ackBack = NetProtocol.decode(NetProtocol.encode(ack))
+        check("подтверждение разбирается", NetProtocol.Type.VOICE_ACK, ackBack?.type)
+        check("размер в подтверждении", "15360", ackBack?.field(NetProtocol.Field.SIZE))
+        check("подтверждение ссылается на голосовое", "a-42",
+            ackBack?.field(NetProtocol.Field.VID))
+    }
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)

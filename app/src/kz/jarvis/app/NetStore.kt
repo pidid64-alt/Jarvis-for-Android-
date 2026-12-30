@@ -31,6 +31,8 @@ object NetStore {
     private const val K_PUB = "public_key"
     private const val K_PEERS = "peers"
     private const val K_INBOX = "inbox"
+    private const val K_VOICE = "voice_seen"
+
     private const val K_OUTBOX = "outbox"
     private const val K_REQUESTS = "requests"
     private const val K_PAIR_CODE = "pair_code"
@@ -300,6 +302,26 @@ object NetStore {
     }
 
     fun addOutgoing(c: Context, m: StoredMessage) = appendMessage(c, K_OUTBOX, m, MAX_OUTBOX)
+
+    /**
+     * Первый раз видим это голосовое — true; повтор (та же метка) — false.
+     *
+     * Нужно, чтобы повторная отправка после обрыва связи не проигрывала запись
+     * дважды, и при этом два РАЗНЫХ голосовых одинаковой длины не считались
+     * одним и тем же (это была настоящая причина «голосовые не доходят»).
+     */
+    fun markVoice(c: Context, vid: String): Boolean {
+        if (vid.isBlank()) return true
+        val sp = sp(c)
+        val now = System.currentTimeMillis()
+        val fresh = NetProtocol.freshVoiceMarks(
+            (sp.getStringSet(K_VOICE, emptySet()) ?: emptySet()).toList(), now
+        )
+        val freshVid = NetProtocol.voiceIsNew(fresh, vid)
+        val next = (fresh + NetProtocol.voiceMark(vid, now)).takeLast(60).toSet()
+        try { sp.edit().putStringSet(K_VOICE, next).apply() } catch (e: Exception) { }
+        return freshVid || vid.isBlank()
+    }
 
     /** Сообщения, которые не удалось отправить: их отправим после подключения. */
     fun queue(c: Context, m: StoredMessage) = appendMessage(c, K_OUTBOX, m, MAX_OUTBOX)
