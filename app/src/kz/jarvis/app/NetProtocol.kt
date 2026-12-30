@@ -32,6 +32,13 @@ object NetProtocol {
         TASK_REQUEST,
         TASK_RESPONSE,
         NOTIFICATION,
+        // созвон в сети: экран и голос
+        CALL_INVITE,
+        CALL_ACCEPT,
+        CALL_DECLINE,
+        CALL_END,
+        SCREEN_FRAME,
+        AUDIO_FRAME,
         PING,
         PONG,
         REVOKE,
@@ -61,6 +68,9 @@ object NetProtocol {
         const val TITLE = "title"
         const val AUDIO = "audio"      // base64: AAC (ADTS) или WAV
         const val FORMAT = "fmt"       // "aac" | "wav"
+        const val IMAGE = "img"        // base64 JPEG: кадр экрана в созвоне
+        const val SEQ = "seq"          // номер кадра: по нему видно пропуски
+        const val PCM = "pcm"          // base64 PCM 16 кГц моно: голос в созвоне
         const val SECONDS = "sec"
         const val REASON = "reason"
         const val HOST = "host"

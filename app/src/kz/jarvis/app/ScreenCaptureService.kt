@@ -136,7 +136,15 @@ class ScreenCaptureService : Service() {
     }
 
     /** Просит один кадр. Ответ — JPEG-байты или null. */
-    fun capture(cb: (ByteArray?) -> Unit) {
+    fun capture(cb: (ByteArray?) -> Unit) = capture(cb, 2500)
+
+    /**
+     * То же, но с явным сроком ожидания нового кадра.
+     *
+     * Созвону некогда ждать: если экран не меняется, отдаём последний кадр
+     * через 400 мс, иначе картинка «замерзала» бы на 2,5 секунды.
+     */
+    fun capture(cb: (ByteArray?) -> Unit, timeoutMs: Long) {
         ui.post {
             if (reader == null) {
                 cb(lastFrame)
@@ -154,7 +162,7 @@ class ScreenCaptureService : Service() {
                         }
                         for (f in callbacks) f(lastFrame)
                     }
-                }, 2500)
+                }, timeoutMs)
             }
         }
     }

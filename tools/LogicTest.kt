@@ -22,6 +22,7 @@ import kz.jarvis.app.NetSpeech
 import kz.jarvis.app.NetUpnp
 import kz.jarvis.app.NetTunnel
 import kz.jarvis.app.VoiceNote
+import kz.jarvis.app.NetStream
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -2000,6 +2001,54 @@ fun main() {
             15 * 32_000 > 400_000)
         check("AAC 15 секунд — далеко под лимитом", true,
             VoiceNote.wireEstimate(15) < 100_000)
+    }
+
+    println("== Созвон в сети: экран второго телефона и голос ==")
+    run {
+        val m = NetStream.pick(1080, 2400)
+        check("картинка ужимается до 540", 540, m.width)
+        check("пропорции экрана сохранены", true, m.height in 1100..1250)
+        check("качество кадра 45", 45, m.quality)
+        check("не чаще двух кадров в секунду", 2, m.fps)
+        check("странный размер экрана не роняет", 540, NetStream.pick(0, 0).width)
+        check("интервал кадров при 2 к/с", 500L, NetStream.frameInterval(2))
+        check("интервал кадров при 10 к/с не меньше 500", 500L, NetStream.frameInterval(10))
+        check("интервал при нуле — 1 кадр/с", 1000L, NetStream.frameInterval(0))
+        check("кадр 300 КБ — слишком большой", true, NetStream.frameTooBig(300_000))
+        check("кадр 40 КБ — в норме", false, NetStream.frameTooBig(40_000))
+        check("пустой кадр не отправляем", true, NetStream.frameTooBig(0))
+        check("кусок голоса 100 мс", 3_200, NetStream.audioChunkBytes())
+        check("100 мс из 3200 байт", 100, NetStream.audioChunkMs(3_200))
+        check("пустой кусок — 0 мс", 0, NetStream.audioChunkMs(0))
+        check("кадр пора через 500 мс", true, NetStream.frameDue(1_000, 500, 2))
+        check("кадра ещё не пора", false, NetStream.frameDue(1_000, 600, 2))
+        check("зов ждёт ответа", true, NetStream.ringing(10_000, 0))
+        check("зов истёк через 45 секунд", false, NetStream.ringing(46_000, 0))
+        check("принять можно со входящего", true,
+            NetStream.canAccept(NetStream.State.RINGING))
+        check("принять нельзя во время разговора", false,
+            NetStream.canAccept(NetStream.State.ACTIVE))
+        check("входящий переводит в RINGING", NetStream.State.RINGING,
+            NetStream.onInvite(NetStream.State.IDLE))
+        check("второй входящий не сбивает разговор", NetStream.State.ACTIVE,
+            NetStream.onInvite(NetStream.State.ACTIVE))
+        check("после согласия — ACTIVE", NetStream.State.ACTIVE, NetStream.onAccept())
+        check("объявление созвона называет имя", true,
+            NetStream.incomingSpeech("v2424").contains("v2424"))
+        check("объявление спрашивает «Ответить?»", true,
+            NetStream.incomingSpeech("v2424").contains("Ответить"))
+        check("нет разрешения на экран — честно", true,
+            NetStream.noScreenSpeech().contains("разрешения"))
+        check("узел не в сети — честно", true,
+            NetStream.offlineSpeech("v2424").contains("не в сети"))
+        check("строка состояния: зов", true,
+            NetStream.statusLine(NetStream.State.CALLING, "v2424", false).contains("Созываю"))
+        check("строка состояния: на связи", true,
+            NetStream.statusLine(NetStream.State.ACTIVE, "v2424", false).contains("На связи"))
+        check("строка состояния: микрофон выключен", true,
+            NetStream.statusLine(NetStream.State.ACTIVE, "v2424", true).contains("микрофон"))
+        check("строка состояния: входящий", true,
+            NetStream.statusLine(NetStream.State.RINGING, "v2424", false).contains("Ответить"))
     }
 
     println("")

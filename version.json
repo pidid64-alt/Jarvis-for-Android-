@@ -1,8 +1,8 @@
 {
-  "version": "3.6.3",
-  "name": "Джарвис 3.6.3",
-  "notes": "3.6.3: голосовое не теряется (откладывается и уходит само), проверка микрофона без второго телефона, журнал сети с отправкой, исправлена потеря неотправленной очереди",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.3.apk",
-  "size": 2616222,
+  "version": "3.6.4",
+  "name": "Джарвис 3.6.4",
+  "notes": "3.6.4: созвон в сети Джарвисов — видно экран второго телефона и слышно голос в обе стороны, принять или отклонить как обычный вызов",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.4.apk",
+  "size": 2628510,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

@@ -178,6 +178,12 @@ object NetHub {
 
     fun isRunning(): Boolean = server != null
 
+    /** Канал с устройством — нужен созвону ([NetCall]). */
+    internal fun conn(deviceId: String): Conn? = conns[deviceId]
+
+    /** Контекст приложения, если сеть уже поднималась. */
+    fun context(): Context? = appCtx
+
     /** Есть ли прямо сейчас открытый канал с устройством. */
     fun isOnline(deviceId: String): Boolean = conns.containsKey(deviceId)
 
@@ -1421,6 +1427,44 @@ object NetHub {
                 broadcast(ctx)
             }
 
+            // ------------------------------------------------ созвон: экран и голос
+            NetProtocol.Type.CALL_INVITE -> {
+                NetCall.onInviteFrame(ctx, msg.from, msg.field(NetProtocol.Field.NAME))
+                broadcast(ctx)
+            }
+
+            NetProtocol.Type.CALL_ACCEPT -> NetCall.onAcceptFrame(ctx, msg.from)
+
+            NetProtocol.Type.CALL_DECLINE -> {
+                NetCall.onDeclineFrame(ctx, msg.from)
+                broadcast(ctx)
+            }
+
+            NetProtocol.Type.CALL_END -> {
+                NetCall.onEndFrame(ctx, msg.from)
+                broadcast(ctx)
+            }
+
+            NetProtocol.Type.SCREEN_FRAME -> {
+                val bytes = try {
+                    java.util.Base64.getDecoder().decode(msg.field(NetProtocol.Field.IMAGE))
+                } catch (e: Exception) {
+                    null
+                }
+                NetCall.onScreenFrame(
+                    msg.from, bytes, msg.field(NetProtocol.Field.SEQ).toIntOrNull() ?: 0
+                )
+            }
+
+            NetProtocol.Type.AUDIO_FRAME -> {
+                val bytes = try {
+                    java.util.Base64.getDecoder().decode(msg.field(NetProtocol.Field.PCM))
+                } catch (e: Exception) {
+                    null
+                }
+                NetCall.onAudioFrame(msg.from, bytes)
+            }
+
             NetProtocol.Type.REVOKE -> {
                 NetStore.removePeer(ctx, msg.from)
                 conn.close()
@@ -1591,6 +1635,8 @@ object NetHub {
     /** Сообщить всем своим текущее состояние (заряд, имя). */
     fun sendStatus(c: Context) {
         val ctx = c.applicationContext
+        // заодно следим, чтобы зов не висел вечно, если телефон второго узла выключили
+        try { NetCall.checkTimeout(ctx) } catch (e: Throwable) { }
         val (level, charging) = battery(ctx)
         for ((id, conn) in conns) {
             conn.send(
@@ -1630,7 +1676,7 @@ object NetHub {
 
     // ------------------------------------------------------------- соединение
 
-    private class Conn(val socket: Socket, val incoming: Boolean) {
+    internal class Conn(val socket: Socket, val incoming: Boolean) {
         val nonce: ByteArray = NetCrypto.random(16)
         val out: BufferedWriter = BufferedWriter(
             OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8)

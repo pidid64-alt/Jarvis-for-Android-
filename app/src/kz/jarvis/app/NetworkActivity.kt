@@ -55,6 +55,8 @@ class NetworkActivity : Activity() {
         } catch (e: Exception) { }
         // вернулись в экран — поднимем связь, если её потеряли
         Thread { NetHub.resume(applicationContext) }.apply { isDaemon = true }.start()
+        // входящий созвон: показываем экран звонка, а не только уведомление
+        if (NetCall.state == NetStream.State.RINGING) NetCallActivity.open(this)
     }
 
     override fun onPause() {
@@ -66,6 +68,7 @@ class NetworkActivity : Activity() {
     private fun build() {
         refreshing = true
         page.removeAllViews()
+        buildCallCard()
         tvState.text = when {
             NetHub.isRunning() -> "узел работает"
             Prefs.netEnabled(this) -> "запускается…"
@@ -560,6 +563,49 @@ class NetworkActivity : Activity() {
      * Журнал сети: что именно происходило при отправке — и кнопка «Отправить»,
      * чтобы прислать строки владельцу, а не описывать словами.
      */
+    /**
+     * Карточка созвона: видно, кто звонит и что происходит, кнопки — как в
+     * телефонном вызове. Полноэкранная картинка — в [NetCallActivity].
+     */
+    private fun buildCallCard() {
+        if (!NetCall.isBusy()) return
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Созвон"))
+        card.addView(Ui.body(this, NetStream.statusLine(
+            NetCall.state, NetCall.peerName, NetCall.muted
+        )))
+        if (NetCall.lastError.isNotBlank()) card.addView(Ui.dim(this, NetCall.lastError))
+        val row = Ui.buttonRow(this)
+        when (NetCall.state) {
+            NetStream.State.RINGING -> {
+                val yes = Ui.button(this, "Ответить", filled = true)
+                yes.setOnClickListener { Ui.toast(this, NetCall.accept(this)); build() }
+                val no = Ui.button(this, "Отклонить")
+                no.setOnClickListener { Ui.toast(this, NetCall.decline(this)); build() }
+                row.addView(yes)
+                row.addView(no)
+            }
+            NetStream.State.ACTIVE -> {
+                val open = Ui.button(this, "Открыть экран", filled = true)
+                open.setOnClickListener { NetCallActivity.open(this) }
+                val end = Ui.button(this, "Положить трубку")
+                end.setOnClickListener { Ui.toast(this, NetCall.hangUp(this)); build() }
+                row.addView(open)
+                row.addView(end)
+            }
+            else -> {
+                val wait = Ui.button(this, "Открыть")
+                wait.setOnClickListener { NetCallActivity.open(this) }
+                val cancel = Ui.button(this, "Отменить")
+                cancel.setOnClickListener { Ui.toast(this, NetCall.hangUp(this)); build() }
+                row.addView(wait)
+                row.addView(cancel)
+            }
+        }
+        card.addView(row)
+        page.addView(card)
+    }
+
     private fun addNetLogCard() {
         AutoLog.attach(this)
         val card = Ui.card(this)
@@ -607,6 +653,7 @@ class NetworkActivity : Activity() {
 
     private fun menuPeer(p: NetStore.Peer) {
         val items = arrayOf(
+            "Созвон: показать свой экран и говорить",
             "Написать сообщение",
             "Голосовое сообщение (5 секунд)",
             "Спросить заряд батареи",
@@ -617,15 +664,25 @@ class NetworkActivity : Activity() {
             .setTitle(p.name)
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> askText("Что передать «${p.name}»?", "") { text ->
+                    0 -> {
+                        if (NetCall.isBusy()) {
+                            Ui.toast(this, NetStream.busySpeech())
+                        } else if (!NetHub.isOnline(p.deviceId)) {
+                            Ui.toast(this, NetStream.offlineSpeech(p.name))
+                        } else {
+                            Ui.toast(this, NetCall.invite(this, p.deviceId, p.name))
+                            NetCallActivity.open(this)
+                        }
+                    }
+                    1 -> askText("Что передать «${p.name}»?", "") { text ->
                         Ui.toast(this, NetHub.sendText(this, p.deviceId, text)); build()
                     }
-                    1 -> recordVoice(p)
-                    2 -> askBattery(p)
-                    3 -> askText("Новое имя устройства", p.name) { name ->
+                    2 -> recordVoice(p)
+                    3 -> askBattery(p)
+                    4 -> askText("Новое имя устройства", p.name) { name ->
                         Ui.toast(this, NetHub.renameDevice(this, p.deviceId, name)); build()
                     }
-                    4 -> AlertDialog.Builder(this)
+                    5 -> AlertDialog.Builder(this)
                         .setTitle("Удалить «${p.name}»?")
                         .setMessage("Устройство потеряет доступ к сети, ключ пары будет удалён.")
                         .setPositiveButton("Удалить") { _, _ ->
