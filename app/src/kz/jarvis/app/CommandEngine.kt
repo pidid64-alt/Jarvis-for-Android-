@@ -1824,7 +1824,14 @@ object CommandEngine {
             if (!NetCall.isBusy()) return null
             return when {
                 Regex("^(ответить|ответь|принять|прими|приступай|да)$").matches(s) ->
-                    Outcome(NetCall.accept(ctx), endDialog = true)
+                    Outcome(
+                        NetCall.accept(ctx),
+                        // сразу показываем экран звонка: иначе человек слышит
+                        // голос, но картинки не видит
+                        launch = Intent(ctx, NetCallActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        endDialog = true
+                    )
                 Regex("отклони|откажись|не отвечай").containsMatchIn(s) ->
                     Outcome(NetCall.decline(ctx), endDialog = true)
                 Regex("заверши|положи|конец|отбой|хватит|закрой").containsMatchIn(s) &&

@@ -179,7 +179,10 @@ object NetCall {
         try {
             if (Prefs.ttsOn(ctx)) Speaker.once(ctx, NetStream.incomingSpeech(peerName))
         } catch (e: Throwable) { }
-        Notify.networkMessage(ctx, peerName, "Созвон от «$peerName» — откройте Джарвиса")
+        // уведомление ведёт прямо на экран звонка: приняв вызов, человек сразу
+        // видит картинку, а не список устройств
+        Notify.incomingCall(ctx, peerName)
+        try { NetCallActivity.open(ctx) } catch (e: Throwable) { }
     }
 
     fun onAcceptFrame(c: Context, from: String) {
@@ -217,6 +220,7 @@ object NetCall {
         if (jpeg == null || jpeg.size < 100) return
         lastFrame = jpeg
         lastFrameAt = System.currentTimeMillis()
+        framesReceived++
         if (seq > 0) frameSeq = seq else frameSeq++
     }
 
@@ -252,7 +256,9 @@ object NetCall {
                 val now = System.currentTimeMillis()
                 if (NetStream.frameDue(now, lastSentAt, media.fps)) {
                     lastSentAt = now
-                    service.capture({ jpeg -> sendFrame(ctx, jpeg) }, 400)
+                    // кадр под созвон: 540 точек и 45 % — иначе он не влезает в
+                    // предел сети и второй телефон не видит ничего
+                    service.capture({ jpeg -> sendFrame(ctx, jpeg) }, 400, media.width, media.quality)
                 }
                 try { Thread.sleep(120) } catch (e: InterruptedException) { return@Thread }
             }
@@ -264,10 +270,25 @@ object NetCall {
     }
 
     private fun sendFrame(ctx: Context, jpeg: ByteArray?) {
-        if (jpeg == null || NetStream.frameTooBig(jpeg.size)) return
+        if (jpeg == null) {
+            emptyFrames++
+            return
+        }
+        if (NetStream.frameTooBig(jpeg.size)) {
+            tooBigFrames++
+            if (!warnedTooBig) {
+                warnedTooBig = true
+                AutoLog.add(
+                    ctx,
+                    "созвон: кадр ${jpeg.size / 1024} КБ больше предела " +
+                        "(${NetStream.MAX_FRAME_BYTES / 1024} КБ) — пропускаю"
+                )
+            }
+            return
+        }
         val conn = NetHub.conn(peerId) ?: return
         val seq = ++sentSeq
-        conn.send(
+        val sent = conn.send(
             NetProtocol.make(
                 NetProtocol.Type.SCREEN_FRAME, NetStore.deviceId(ctx), peerId,
                 mapOf(
@@ -276,9 +297,52 @@ object NetCall {
                 )
             )
         )
+        if (sent) {
+            framesSent++
+            lastFrameBytes = jpeg.size
+        }
     }
 
     private var sentSeq = 0
+
+    // ---------------------------------------------- счётчики для экрана звонка
+    // Без них «не видно экрана» — догадка; с ними видно, где именно пусто:
+    // кадр не снялся, не влез в предел или не дошёл.
+
+    /** Сколько кадров экрана реально ушло в сеть. */
+    @Volatile var framesSent: Int = 0
+        private set
+
+    /** Сколько кадров экрана принято от второго телефона. */
+    @Volatile var framesReceived: Int = 0
+        private set
+
+    /** Кадров не было вовсе (экран не меняется / нет разрешения). */
+    @Volatile var emptyFrames: Int = 0
+        private set
+
+    /** Кадров не отправлено из-за размера. */
+    @Volatile var tooBigFrames: Int = 0
+        private set
+
+    @Volatile var lastFrameBytes: Int = 0
+        private set
+
+    private var warnedTooBig = false
+
+    /** Система не дала разрешение на показ экрана — второй телефон об этом узнает. */
+    @Volatile var deniedScreenHint: Boolean = false
+        private set
+
+    /** Кадры не влезают в предел сети — видно и на экране, и в журнале. */
+    val tooBigFramesHint: Boolean get() = tooBigFrames > 0
+
+    /** Отметить, что система не разрешила показ экрана. */
+    fun noteScreenDenied(c: Context) {
+        deniedScreenHint = true
+        lastError = NetStream.noScreenSpeech()
+        AutoLog.add(c, "созвон: система не дала разрешение на показ экрана")
+    }
 
     private fun stopScreenLoop() {
         val t = screenThread
@@ -440,6 +504,7 @@ object NetCall {
                 am?.isSpeakerphoneOn = false
             } catch (e: Throwable) { }
         }
+        NetHub.context()?.let { try { Notify.cancelCall(it) } catch (e: Throwable) { } }
         state = NetStream.State.IDLE
         peerId = ""
         peerName = ""
@@ -448,6 +513,13 @@ object NetCall {
         frameSeq = 0
         muted = false
         sentSeq = 0
+        deniedScreenHint = false
+        framesSent = 0
+        framesReceived = 0
+        emptyFrames = 0
+        tooBigFrames = 0
+        lastFrameBytes = 0
+        warnedTooBig = false
         startedAt = 0L
         lastSentAt = 0L
         incoming.clear()
