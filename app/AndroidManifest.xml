@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     package="kz.jarvis.app"
-    android:versionCode="50"
-    android:versionName="3.6.3">
+    android:versionCode="51"
+    android:versionName="3.6.4">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Камера: один кадр по команде «посмотри вокруг», только из видимого окна -->
@@ -202,6 +202,15 @@
         <receiver
             android:name=".BriefingReceiver"
             android:exported="false" />
+
+        <!-- Созвон в сети Джарвисов: экран второго телефона и голос -->
+        <activity
+            android:name=".NetCallActivity"
+            android:exported="false"
+            android:label="Созвон Джарвиса"
+            android:launchMode="singleTask"
+            android:showOnLockScreen="true"
+            android:excludeFromRecents="true" />
 
         <!-- Узел сети Джарвисов: только локальная сеть, соединение шифруется -->
         <service

@@ -393,6 +393,7 @@ object CommandEngine {
             • «включи сеть джарвисов», «передай второму джарвису, что я скоро буду»
             • «глобальная сеть», «открой порт на роутере» — подключение из интернета
             • «через туннель», «tailscale» — сеть без проброса порта (роутер не трогаем)
+            • «созвон со вторым джарвисом», «покажи экран второму» — видно экран и слышно голос
             • «на втором телефоне включи фонарик», «по сети будильник на 7:30»
             • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
             • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
@@ -1803,6 +1804,60 @@ object CommandEngine {
         return Outcome("Не нашёл приложение «$t», сэр.")
     }
 
+    // ------------------------------------------------ созвон в сети Джарвисов
+
+    /**
+     * «Созвон со вторым джарвисом», «покажи экран второму», «ответить» на
+     * входящий созвон, «заверши созвон».
+     *
+     * Экран и голос идут по тому же шифрованному каналу, что и сообщения
+     * ([NetCall]); здесь только разбор фразы и выбор устройства.
+     */
+    private fun netCall(ctx: Context, s: String): Outcome? {
+        val callWord = Regex("созвон|видеосозвон|видео-?звонок по сети|по сети позвони|" +
+            "покажи экран|поделись экраном|покажи свой экран")
+        val isCall = callWord.containsMatchIn(s) ||
+            (Regex("позвони|созвонись").containsMatchIn(s) &&
+                Regex("второму|джарвис|по сети|сеть").containsMatchIn(s))
+        if (!isCall) {
+            // управление идущим созвоном
+            if (!NetCall.isBusy()) return null
+            return when {
+                Regex("^(ответить|ответь|принять|прими|приступай|да)$").matches(s) ->
+                    Outcome(NetCall.accept(ctx), endDialog = true)
+                Regex("отклони|откажись|не отвечай").containsMatchIn(s) ->
+                    Outcome(NetCall.decline(ctx), endDialog = true)
+                Regex("заверши|положи|конец|отбой|хватит|закрой").containsMatchIn(s) &&
+                    Regex("созвон|звонок|трубк|связь").containsMatchIn(s) ->
+                    Outcome(NetCall.hangUp(ctx), endDialog = true)
+                else -> null
+            }
+        }
+        val peers = NetStore.peers(ctx)
+        if (peers.isEmpty()) {
+            return Outcome(
+                "В сети Джарвисов пока никого, сэр. Подключите второй телефон: " +
+                    "«Сеть Джарвисов» → QR-код."
+            )
+        }
+        val target = peers.firstOrNull { NetHub.isOnline(it.deviceId) } ?: peers.first()
+        val online = NetHub.isOnline(target.deviceId)
+        if (!online) {
+            return Outcome(
+                "«${target.name}» не на связи, сэр. Созвон возможен, когда оба узла в сети — " +
+                    "нажмите «Переподключиться» в «Сети Джарвисов»."
+            )
+        }
+        if (NetCall.isBusy()) return Outcome(NetStream.busySpeech())
+        val speech = NetCall.invite(ctx, target.deviceId, target.name)
+        return Outcome(
+            speech,
+            launch = Intent(ctx, NetCallActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            endDialog = true
+        )
+    }
+
     // ------------------------------------------------- входящие звонки WhatsApp
 
     /**
@@ -2031,6 +2086,9 @@ object CommandEngine {
     private fun jarvisNet(ctx: Context, s: String): Outcome? {
         val mentionsNet = Regex("сеть джарвис|джарвис сеть|сеть джарвисов|джарвисов сеть")
             .containsMatchIn(s)
+
+        // Созвон в сети Джарвисов: экран второго телефона и голос.
+        netCall(ctx, s)?.let { return it }
 
         // Туннель: «через туннель», «tailscale», «не трогай роутер».
         // Отвечаем раньше глобального подключения: это другой способ.
