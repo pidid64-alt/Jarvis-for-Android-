@@ -547,6 +547,12 @@ object Prefs {
     fun setNetQueueFrom(c: Context, at: Long) =
         sp(c).edit().putLong(K_NET_QUEUE_FROM, at).apply()
 
+    /** Короткая памятка о последнем голосовом: что и кому ушло (переживает перезапуск). */
+    fun netVoiceMemo(c: Context): String = sp(c).getString("net_voice_memo", "").orEmpty()
+
+    fun setNetVoiceMemo(c: Context, v: String) =
+        sp(c).edit().putString("net_voice_memo", v.take(200)).apply()
+
     fun netDeviceName(c: Context): String =
         sp(c).getString(K_NET_NAME, "").orEmpty().ifBlank { android.os.Build.MODEL ?: "Джарвис" }
 

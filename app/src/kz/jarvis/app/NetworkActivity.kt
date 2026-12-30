@@ -118,6 +118,7 @@ class NetworkActivity : Activity() {
             addConnectCard()
             addPeersAndMessages()
             addProbe()
+            addVoiceCard()
             addNetLogCard()
             page.addView(Ui.hint(this, NetHub.help()))
             refreshing = false
@@ -514,7 +515,14 @@ class NetworkActivity : Activity() {
                 micTest.isEnabled = false
                 micTest.text = "Записываю 2 секунды…"
                 Thread {
-                    val clip = VoiceNote.recordClip(applicationContext, 2)
+                    // микрофон у службы распознавания — на время записи забираем его
+                    WakeWordService.pauseMic(applicationContext)
+                    try { Thread.sleep(300) } catch (e: InterruptedException) { }
+                    val clip = try {
+                        VoiceNote.recordClip(applicationContext, 2)
+                    } finally {
+                        WakeWordService.resumeMic(applicationContext)
+                    }
                     val text = if (clip == null)
                         "Микрофон не дал данных: проверьте разрешение на микрофон."
                     else
@@ -603,6 +611,32 @@ class NetworkActivity : Activity() {
             }
         }
         card.addView(row)
+        page.addView(card)
+    }
+
+    /**
+     * Карточка голосовых: честный итог последней отправки (дошло или нет) и
+     * прослушивание последнего принятого — чтобы «не отправляется» перестало
+     * быть догадкой.
+     */
+    private fun addVoiceCard() {
+        val report = NetHub.lastVoiceReport
+        val last = VoiceNote.lastFile(this)
+        if (report.isBlank() && last == null) return
+        val card = Ui.card(this)
+        card.addView(Ui.title(this, "Голосовые"))
+        val sent = NetHub.lastVoiceMemo()
+        card.addView(Ui.body(this, if (sent.isBlank()) "Пока не отправлял." else sent))
+        if (report.isNotBlank()) card.addView(Ui.dim(this, "Последнее: $report"))
+        if (last != null) {
+            val kb = (last.length() / 1024).coerceAtLeast(1)
+            card.addView(Ui.dim(this, "Принято последним: $kb КБ · ${last.name}"))
+            val play = Ui.button(this, "Прослушать принятое")
+            play.setOnClickListener { VoiceNote.play(this, last) }
+            card.addView(play)
+        }
+        card.addView(Ui.hint(this, "Отправитель теперь ждёт подтверждения: если второй телефон " +
+            "не ответил, запись повторяется и откладывается до связи — в журнале видно каждый шаг."))
         page.addView(card)
     }
 

@@ -31,6 +31,8 @@ object NetProtocol {
         DEVICE_OFFLINE,
         TASK_REQUEST,
         TASK_RESPONSE,
+        // подтверждение доставки голосового: отправитель не гадает, а знает
+        VOICE_ACK,
         NOTIFICATION,
         // созвон в сети: экран и голос
         CALL_INVITE,
@@ -72,6 +74,9 @@ object NetProtocol {
         const val SEQ = "seq"          // номер кадра: по нему видно пропуски
         const val PCM = "pcm"          // base64 PCM 16 кГц моно: голос в созвоне
         const val SECONDS = "sec"
+        const val VID = "vid"          // опознаватель голосового: повтор не играем дважды
+        const val SIZE = "size"        // размер принятого голосового в подтверждении
+        const val AUTO = "auto"        // "1" — это повтор из очереди, а не новое сообщение
         const val REASON = "reason"
         const val HOST = "host"
         const val PORT = "port"
@@ -283,6 +288,34 @@ object NetProtocol {
         now: Long = System.currentTimeMillis(),
         id: String = NetCrypto.hex(NetCrypto.random(8))
     ): Msg = Msg(type, id, now, from, to, fields)
+
+    /**
+     * Повтор из очереди (а не новое сообщение)? Только такие сообщения можно
+     * отбрасывать как дубли: раньше отбрасывался любой повтор текста за
+     * 10 минут — и второе голосовое с той же длительностью («голосовое
+     * сообщение, 5 сек.») молча пропадало, хотя отправка была успешной.
+     */
+    fun isReplay(m: Msg): Boolean = m.field(Field.AUTO) == "1"
+
+    /** Это голосовое мы ещё не принимали? (сравнение по опознавателю, не по тексту) */
+    fun voiceIsNew(marks: List<String>, vid: String): Boolean =
+        vid.isBlank() || marks.none { it.substringBefore('|') == vid }
+
+    /** Метка «уже принято» для голосовых: опознаватель плюс время. */
+    fun voiceMark(vid: String, now: Long = System.currentTimeMillis()): String = "$vid|$now"
+
+    /**
+     * Оставляет только свежие метки голосовых: старые не нужны, а список не
+     * должен расти бесконечно.
+     */
+    fun freshVoiceMarks(
+        marks: List<String>,
+        now: Long = System.currentTimeMillis(),
+        windowMs: Long = 15 * 60_000L
+    ): List<String> = marks.filter { m ->
+        val at = m.substringAfterLast('|', "").toLongOrNull() ?: return@filter false
+        now - at <= windowMs && at - now <= windowMs
+    }
 
     const val MAX_SKEW_MS = 5 * 60 * 1000L
 

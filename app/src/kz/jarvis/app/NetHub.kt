@@ -91,6 +91,34 @@ object NetHub {
 
     fun exchanges(): List<String> = synchronized(exchangeLog) { exchangeLog.toList() }
     private val approved = Collections.synchronizedSet(HashSet<String>())
+
+    // ------------------------------------------------- голосовые: доставка
+    //
+    // Отправитель больше не верит себе на слово: принявшая сторона отвечает
+    // VOICE_ACK, а неподтверждённое голосовое уходит ещё раз (с тем же
+    // опознавателем, чтобы не проигралось дважды). Если и повтор не
+    // подтвердили — запись откладывается до следующей связи.
+
+    /** Голосовые, ждущие подтверждения: опознаватель → что и кому. */
+    private class PendingVoice(
+        val vid: String,
+        val deviceId: String,
+        val name: String,
+        val payload: String,
+        val size: Int,
+        val format: String,
+        val seconds: Int,
+        @Volatile var sentAt: Long,
+        @Volatile var tries: Int
+    )
+
+    private val pendingVoice = ConcurrentHashMap<String, PendingVoice>()
+    private val voiceAcks = Collections.synchronizedSet(HashSet<String>())
+    @Volatile private var voiceWatch: Thread? = null
+
+    /** Последний итог по голосовым — для экрана «Сети Джарвисов». */
+    @Volatile var lastVoiceReport: String = ""
+        private set
     /** Когда в следующий раз пробовать переподключение к устройству. */
     private val attemptAt = ConcurrentHashMap<String, Long>()
     /** Текущая пауза между попытками (растёт при неудачах). */
@@ -117,6 +145,7 @@ object NetHub {
     fun start(c: Context): String {
         val ctx = c.applicationContext
         appCtx = ctx
+        if (lastVoiceMemoText.isBlank()) lastVoiceMemoText = Prefs.netVoiceMemo(ctx)
         if (startedAt == 0L) startedAt = System.currentTimeMillis()
         Prefs.setNetEnabled(ctx, true)
         // глобальное подключение: порт на роутере открываем сами и продлеваем
@@ -709,19 +738,34 @@ object NetHub {
         val ctx = c.applicationContext
         val peer = NetStore.peer(ctx, deviceId) ?: return "Устройство не найдено, сэр."
         AutoLog.add(ctx, "сеть: записываю голосовое для «${peer.name}», $seconds сек")
-        val clip = VoiceNote.recordClip(ctx, seconds) ?: return "Не смог записать голосовое, " +
+        // Микрофон у службы распознавания: пока она его держит, запись может
+        // выйти пустой. Раньше это делал только голосовой приказ, а кнопка в
+        // «Сети Джарвисов» — нет, и «микрофон не дал данных» выглядело как
+        // «голосовые не отправляются».
+        val clip = try {
+            WakeWordService.pauseMic(ctx)
+            try { Thread.sleep(300) } catch (e: InterruptedException) { }
+            VoiceNote.recordClip(ctx, seconds)
+        } finally {
+            WakeWordService.resumeMic(ctx)
+        } ?: return "Не смог записать голосовое, " +
             "сэр: микрофон не дал данных. Проверьте разрешение на микрофон — оно нужно и " +
             "для записи."
 
         if (clip.bytes.size > 400_000) return "Запись слишком большая, сэр."
+        val b64 = java.util.Base64.getEncoder().encodeToString(clip.bytes)
+        val sentAt = System.currentTimeMillis()
+        // Опознаватель один и тот же при повторной отправке: принявшая сторона
+        // проиграет запись один раз, сколько бы раз мы её ни досылали.
+        val vid = "${NetStore.deviceId(ctx)}-$sentAt"
         val msg = NetProtocol.make(
             NetProtocol.Type.VOICE_MESSAGE, NetStore.deviceId(ctx), deviceId,
             mapOf(
-                NetProtocol.Field.AUDIO to
-                    java.util.Base64.getEncoder().encodeToString(clip.bytes),
+                NetProtocol.Field.AUDIO to b64,
                 NetProtocol.Field.FORMAT to clip.format,
                 NetProtocol.Field.SECONDS to "${clip.seconds}",
-                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx)
+                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx),
+                NetProtocol.Field.VID to vid
             )
         )
         NetStore.addOutgoing(
@@ -731,9 +775,17 @@ object NetHub {
         val conn = conns[deviceId]
         broadcast(ctx)
         if (conn != null && conn.send(msg)) {
-            AutoLog.add(ctx, "сеть: голосовое ушло, ${clip.wireSize() / 1024} КБ")
+            AutoLog.add(ctx, "сеть: голосовое ушло, ${clip.bytes.size / 1024} КБ, жду подтверждения")
+            pendingVoice[vid] = PendingVoice(
+                vid, deviceId, peer.name, b64, clip.bytes.size, clip.format, clip.seconds,
+                sentAt, 0
+            )
+            startVoiceWatch()
+            lastVoiceReport = "отправлено «${peer.name}», жду подтверждения"
+            memoVoice(ctx, "«${peer.name}»: отправлено ${clip.bytes.size / 1024} КБ, " +
+                "${clip.seconds} сек., жду подтверждения")
             return "Передал голосовое «${peer.name}» (${clip.wireSize() / 1024} КБ, " +
-                "${clip.seconds} сек.), сэр."
+                "${clip.seconds} сек.), сэр. Скажу, когда второй телефон подтвердит получение."
         }
         // Не теряем: голосовое ждёт связи и уходит само, когда узел появится.
         ensureReconnect(ctx)
@@ -756,17 +808,26 @@ object NetHub {
         if (deviceId != null && stashed.deviceId != deviceId) return null
         val conn = conns[stashed.deviceId] ?: return null
         val peer = NetStore.peer(ctx, stashed.deviceId) ?: return null
+        val b64 = java.util.Base64.getEncoder().encodeToString(stashed.bytes)
+        val sentAt = System.currentTimeMillis()
+        val vid = "${NetStore.deviceId(ctx)}-$sentAt"
         val msg = NetProtocol.make(
             NetProtocol.Type.VOICE_MESSAGE, NetStore.deviceId(ctx), stashed.deviceId,
             mapOf(
-                NetProtocol.Field.AUDIO to
-                    java.util.Base64.getEncoder().encodeToString(stashed.bytes),
+                NetProtocol.Field.AUDIO to b64,
                 NetProtocol.Field.FORMAT to stashed.format,
                 NetProtocol.Field.SECONDS to "${stashed.seconds}",
-                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx)
+                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx),
+                NetProtocol.Field.VID to vid
             )
         )
         if (!conn.send(msg)) return null
+        pendingVoice[vid] = PendingVoice(
+            vid, stashed.deviceId, peer.name, b64, stashed.bytes.size, stashed.format,
+            stashed.seconds, sentAt, 0
+        )
+        startVoiceWatch()
+        lastVoiceReport = "отложенное ушло «${peer.name}», жду подтверждения"
         VoiceNote.clearStash(ctx)
         NetStore.addOutgoing(
             ctx,
@@ -777,6 +838,132 @@ object NetHub {
         AutoLog.add(ctx, "сеть: отложенное голосовое ушло «${peer.name}»")
         broadcast(ctx)
         return "Отложенное голосовое ушло «${peer.name}», сэр."
+    }
+
+    /** Памятка для экрана: что было с последним голосовым. */
+    fun lastVoiceMemo(): String = lastVoiceMemoText
+
+    @Volatile private var lastVoiceMemoText: String = ""
+
+    private fun memoVoice(c: Context, line: String) {
+        lastVoiceMemoText = line
+        try { Prefs.setNetVoiceMemo(c, line) } catch (e: Throwable) { }
+    }
+
+    /** Ответ на голосовое: «получил» или «пришло битым». */
+    private fun sendVoiceAck(c: Context, from: String, ok: Boolean, size: Int, vid: String) {
+        val ctx = c.applicationContext
+        try {
+            val fields = mutableMapOf(
+                NetProtocol.Field.OK to if (ok) "1" else "0",
+                NetProtocol.Field.SIZE to "$size",
+                NetProtocol.Field.NAME to Prefs.netDeviceName(ctx)
+            )
+            if (vid.isNotBlank()) fields[NetProtocol.Field.VID] = vid
+            conns[from]?.send(
+                NetProtocol.make(
+                    NetProtocol.Type.VOICE_ACK, NetStore.deviceId(ctx), from, fields.toMap()
+                )
+            )
+        } catch (e: Throwable) { }
+    }
+
+    /**
+     * Сторож доставки: если подтверждения нет 8 секунд — повторяем отправку
+     * (тот же опознаватель, вторая сторона не проиграет дважды). Если и после
+     * повтора тишина — откладываем запись до следующей связи и говорим честно.
+     */
+    private fun startVoiceWatch() {
+        if (voiceWatch != null) return
+        val t = Thread({
+            while (true) {
+                try { Thread.sleep(2_000) } catch (e: InterruptedException) { return@Thread }
+                val ctx = appCtx ?: continue
+                if (pendingVoice.isEmpty()) {
+                    // пусто — и только если пусто и под замком: иначе новый
+                    // голосовой мог добавиться ровно в этот момент и остаться
+                    // без сторожа
+                    synchronized(this) {
+                        if (pendingVoice.isEmpty()) {
+                            voiceWatch = null
+                            return@Thread
+                        }
+                    }
+                }
+                val now = System.currentTimeMillis()
+                for (p in pendingVoice.values.toList()) {
+                    val acked = voiceAcks.contains(p.vid)
+                    if (acked) {
+                        pendingVoice.remove(p.vid)
+                        voiceAcks.remove(p.vid)
+                        continue
+                    }
+                    val failed = voiceAcks.contains("fail:" + p.vid)
+                    if (now - p.sentAt < 8_000) continue
+                    if (failed) voiceAcks.remove("fail:" + p.vid)
+                    if (p.tries < 1 && !failed) {
+                        val conn = conns[p.deviceId]
+                        if (conn == null) {
+                            // связи нет — пусть ждёт следующего рукопожатия
+                            pendingVoice.remove(p.vid)
+                            stashVoice(ctx, p)
+                            continue
+                        }
+                        p.tries += 1
+                        p.sentAt = now
+                        val ok = conn.send(
+                            NetProtocol.make(
+                                NetProtocol.Type.VOICE_MESSAGE, NetStore.deviceId(ctx), p.deviceId,
+                                mapOf(
+                                    NetProtocol.Field.AUDIO to p.payload,
+                                    NetProtocol.Field.FORMAT to p.format,
+                                    NetProtocol.Field.SECONDS to "${p.seconds}",
+                                    NetProtocol.Field.NAME to Prefs.netDeviceName(ctx),
+                                    NetProtocol.Field.VID to p.vid
+                                )
+                            )
+                        )
+                        AutoLog.add(
+                            ctx,
+                            if (ok) "сеть: подтверждения нет — повторяю голосовое «${p.name}»"
+                            else "сеть: повтор голосового «${p.name}» не ушёл"
+                        )
+                        continue
+                    }
+                    // два круга без подтверждения — не делаем вид, что доставлено
+                    pendingVoice.remove(p.vid)
+                    stashVoice(ctx, p)
+                    lastVoiceReport = "«${p.name}» не подтвердил получение — отложил до связи"
+                    memoVoice(ctx, "«${p.name}»: не подтвердил получение, отложено")
+                    logExchange("сеть: голосовое для ${p.name} не подтверждено, отложил")
+                    AutoLog.add(ctx, "сеть: голосовое «${p.name}» не подтверждено, отложил")
+                    try {
+                        if (Prefs.ttsOn(ctx)) {
+                            Speaker.once(
+                                ctx,
+                                "«${p.name}» не подтвердил получение голосового, сэр. " +
+                                    "Отложил и отправлю, когда связь восстановится."
+                            )
+                        }
+                    } catch (e: Throwable) { }
+                }
+                appCtx?.let { broadcast(it) }
+            }
+        }, "jarvis-voice-ack")
+        t.isDaemon = true
+        voiceWatch = t
+        t.start()
+    }
+
+    /** Положить голосовое в ожидание связи (из памяти сторожа, без файла записи). */
+    private fun stashVoice(c: Context, p: PendingVoice) {
+        try {
+            val bytes = java.util.Base64.getDecoder().decode(p.payload)
+            val clip = VoiceNote.Clip(bytes, p.format, p.format, p.seconds)
+            if (!VoiceNote.stash(c, clip, p.deviceId)) {
+                AutoLog.add(c, "сеть: не смог отложить голосовое «${p.name}»")
+            }
+        } catch (e: Throwable) { }
     }
 
     /** «Скажи всем джарвисам …» — одно сообщение на все устройства сети. */
@@ -1241,8 +1428,13 @@ object NetHub {
                 val ok = conn.send(
                     NetProtocol.make(
                         NetProtocol.Type.TEXT_MESSAGE, NetStore.deviceId(ctx), id,
-                        mapOf(NetProtocol.Field.TEXT to m.text,
-                            NetProtocol.Field.NAME to Prefs.netDeviceName(ctx))
+                        mapOf(
+                            NetProtocol.Field.TEXT to m.text,
+                            NetProtocol.Field.NAME to Prefs.netDeviceName(ctx),
+                            // метка «это повтор из очереди»: только такие
+                            // сообщения вторая сторона вправе отбросить как дубль
+                            NetProtocol.Field.AUTO to "1"
+                        )
                     )
                 )
                 if (ok) done++
@@ -1262,6 +1454,28 @@ object NetHub {
 
     private fun handle(msg: NetProtocol.Msg, conn: Conn) {
         val ctx = appCtx ?: return
+        // Кадры созвона идут десятками в секунду: их нельзя гонять через защиту
+        // от повторов и запись состояния на диск — иначе телефон захлёбывается
+        // и обычные сообщения (в том числе голосовые) встают в очередь.
+        when (msg.type) {
+            NetProtocol.Type.SCREEN_FRAME -> {
+                val jpeg = try {
+                    java.util.Base64.getDecoder().decode(msg.field(NetProtocol.Field.IMAGE))
+                } catch (e: Exception) { null }
+                NetCall.onScreenFrame(
+                    msg.from, jpeg, msg.field(NetProtocol.Field.SEQ).toIntOrNull() ?: 0
+                )
+                return
+            }
+            NetProtocol.Type.AUDIO_FRAME -> {
+                val pcm = try {
+                    java.util.Base64.getDecoder().decode(msg.field(NetProtocol.Field.PCM))
+                } catch (e: Exception) { null }
+                NetCall.onAudioFrame(msg.from, pcm)
+                return
+            }
+            else -> { }
+        }
         val me = NetStore.deviceId(ctx)
         if (!replay.accept(msg.id, msg.ts)) return
         // любое живое сообщение — доказательство, что устройство на связи
@@ -1280,10 +1494,13 @@ object NetHub {
                     }
                     return
                 }
-                if (NetStore.duplicateIncoming(ctx, msg.from, text)) {
+                if (NetProtocol.isReplay(msg) &&
+                    NetStore.duplicateIncoming(ctx, msg.from, text)
+                ) {
                     // очередь после перезапуска: это уже было — второй раз не
-                    // говорим и в «Сообщения» не пишем
-                    logExchange("$peerName ↺ повтор, пропустил: ${text.take(40)}")
+                    // говорим и в «Сообщения» не пишем. Обычный текст от
+                    // человека дублем не считается: «ок» дважды — это два «ок».
+                    logExchange("$peerName ↺ повтор из очереди, пропустил: ${text.take(40)}")
                     broadcast(ctx)
                     return
                 }
@@ -1325,22 +1542,58 @@ object NetHub {
                 }
                 val text = "голосовое сообщение, $seconds сек."
                 val format = msg.field(NetProtocol.Field.FORMAT).ifBlank { "wav" }
-                if (NetStore.duplicateIncoming(ctx, msg.from, text)) {
-                    logExchange("$peerName ↺ повтор голосового, пропустил")
-                    broadcast(ctx)
+                val vid = msg.field(NetProtocol.Field.VID).ifBlank { "${msg.from}-${msg.ts}" }
+                // Дубль определяем по опознавателю сообщения, а не по тексту:
+                // раньше все голосовые одинаковой длины («5 сек.») считались
+                // повтором и молча пропадали — отсюда «голосовые не доходят».
+                if (!NetStore.markVoice(ctx, vid)) {
+                    logExchange("$peerName ↺ повтор голосового $vid, пропустил")
+                    // подтверждаем: отправитель не должен слать ещё раз
+                    sendVoiceAck(ctx, msg.from, true, bytes?.size ?: 0, vid)
                     return
                 }
+                val size = bytes?.size ?: 0
                 NetStore.addIncoming(
                     ctx, NetStore.StoredMessage(msg.from, peerName, text, msg.ts, true, msg.type.name)
                 )
-                if (bytes != null && bytes.size > 44) {
-                    val file = VoiceNote.save(ctx, bytes, "${msg.from}-${msg.ts}", format)
+                if (bytes == null || size <= 44) {
+                    logExchange("$peerName ✖ голосовое пришло битым ($size Б), формат $format")
+                    sendVoiceAck(ctx, msg.from, false, size, vid)
+                } else {
+                    val file = VoiceNote.save(ctx, bytes, vid, format)
+                    logExchange("$peerName 🔊 принял голосовое $size Б ($format, $seconds сек.)")
                     if (file != null) {
+                        sendVoiceAck(ctx, msg.from, true, size, vid)
                         Notify.networkMessage(ctx, peerName, "Голосовое сообщение от «$peerName»")
                         if (!BriefingParse.inQuiet(System.currentTimeMillis(), Prefs.quiet(ctx))) {
                             VoiceNote.play(ctx, file)
                         }
+                    } else {
+                        sendVoiceAck(ctx, msg.from, false, size, vid)
                     }
+                }
+                broadcast(ctx)
+            }
+
+            NetProtocol.Type.VOICE_ACK -> {
+                val ok = msg.field(NetProtocol.Field.OK) == "1"
+                val size = msg.field(NetProtocol.Field.SIZE).ifBlank { "0" }
+                val who = peerName
+                if (ok) {
+                    lastVoiceReport = "«$who» получил голосовое (${size} Б)"
+                    memoVoice(ctx, "«$who»: получено ${size} Б — подтверждено")
+                    logExchange("сеть: $who подтвердил голосовое ($size Б)")
+                    voiceAcks.add(msg.field(NetProtocol.Field.VID))
+                    try {
+                        if (Prefs.ttsOn(ctx)) {
+                            Speaker.once(ctx, "«$who» получил голосовое, сэр.")
+                        }
+                    } catch (e: Throwable) { }
+                } else {
+                    lastVoiceReport = "«$who» получил голосовое битым — передам заново"
+                    logExchange("сеть: $who получил голосовое битым")
+                    // помечаем как неподтверждённое: следующий круг отправит ещё раз
+                    voiceAcks.add("fail:" + msg.field(NetProtocol.Field.VID))
                 }
                 broadcast(ctx)
             }
@@ -1443,26 +1696,6 @@ object NetHub {
             NetProtocol.Type.CALL_END -> {
                 NetCall.onEndFrame(ctx, msg.from)
                 broadcast(ctx)
-            }
-
-            NetProtocol.Type.SCREEN_FRAME -> {
-                val bytes = try {
-                    java.util.Base64.getDecoder().decode(msg.field(NetProtocol.Field.IMAGE))
-                } catch (e: Exception) {
-                    null
-                }
-                NetCall.onScreenFrame(
-                    msg.from, bytes, msg.field(NetProtocol.Field.SEQ).toIntOrNull() ?: 0
-                )
-            }
-
-            NetProtocol.Type.AUDIO_FRAME -> {
-                val bytes = try {
-                    java.util.Base64.getDecoder().decode(msg.field(NetProtocol.Field.PCM))
-                } catch (e: Exception) {
-                    null
-                }
-                NetCall.onAudioFrame(msg.from, bytes)
             }
 
             NetProtocol.Type.REVOKE -> {
