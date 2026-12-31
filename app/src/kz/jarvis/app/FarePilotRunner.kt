@@ -526,31 +526,13 @@ object FarePilotRunner {
      * экран). Раньше мы этого не видели и считали, что нажали, — теперь отмена
      * попадает в «Журнал оплаты».
      */
-    private fun tap(service: AccessibilityService, x: Int, y: Int): Boolean = try {
-        val path = android.graphics.Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        service.dispatchGesture(
-            android.accessibilityservice.GestureDescription.Builder()
-                .addStroke(
-                    android.accessibilityservice.GestureDescription.StrokeDescription(
-                        path, 0, 90
-                    )
-                )
-                .build(),
-            object : android.accessibilityservice.AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(gesture: android.accessibilityservice.GestureDescription?) {
-                    log(service, "жест ($x, $y) доставлен")
-                }
-
-                override fun onCancelled(gesture: android.accessibilityservice.GestureDescription?) {
-                    log(service, "жест ($x, $y) ОТМЕНЁН системой")
-                }
-            },
-            null
-        )
-        true
-    } catch (e: Throwable) {
-        log(service, "жест не отправился: ${e.message?.take(40)}")
-        false
+    private fun tap(service: AccessibilityService, x: Int, y: Int): Boolean {
+        // общий «палец» Джарвиса: путь в один пиксель. Прежнее касание из одного
+        // moveTo() имело нулевую длину, и Android его не выполнял — отсюда
+        // «ничего не нажимает».
+        val ok = Hands.tap(x, y, 90)
+        log(service, "жест ($x, $y): ${Hands.lastReport.ifBlank { if (ok) "отправлен" else "не принят" }}")
+        return ok
     }
 
     /** Подсказка поля ввода — по ней видно, то ли это поле. */

@@ -1,8 +1,8 @@
 {
-  "version": "3.6.6",
-  "name": "Джарвис 3.6.6",
-  "notes": "3.6.6: показ экрана в созвоне работает — кадр снимается под сеть (540 точек, 45%), видно счётчик кадров и причину, если их нет; входящий вызов ведёт прямо на экран звонка",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.6.apk",
-  "size": 2640798,
+  "version": "3.6.7",
+  "name": "Джарвис 3.6.7",
+  "notes": "3.6.7: касание по координатам работает — жест больше не нулевой длины; «нажми 300 800», «нажми 40% 70%», «нажми в центре», честный ответ и журнал",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.7.apk",
+  "size": 2644894,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }
