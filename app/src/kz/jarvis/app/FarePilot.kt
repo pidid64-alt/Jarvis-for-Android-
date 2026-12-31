@@ -164,6 +164,9 @@ object FarePilot {
             Stage.FILL -> when {
                 s.fieldHasCode -> Step.DONE
                 s.hasEditable -> Step.FILL
+                // Экран вернулся к выбору: значит «Номер» не нажался (или лист
+                // закрылся) — жмём ещё раз, а не ждём в тишине.
+                hasNumberChip -> Step.OPEN_NUMBER
                 else -> Step.WAIT
             }
         }
@@ -209,6 +212,32 @@ object FarePilot {
         }
         return null
     }
+
+    /**
+     * Куда касаться внутри кнопки, по порядку попыток.
+     *
+     * Первая попытка — центр. Дальше — четверти: кнопка бывает перекрыта
+     * прозрачной подложкой или «съеденной» краем листа, и центр не всегда
+     * попадает в живое место. Все точки внутри прямоугольника самой кнопки,
+     * поэтому попасть в чужую (тем более денежную) невозможно.
+     */
+    fun touchPoints(left: Int, top: Int, right: Int, bottom: Int): List<Pair<Int, Int>> {
+        if (right <= left || bottom <= top) return emptyList()
+        val cx = (left + right) / 2
+        val cy = (top + bottom) / 2
+        val w = right - left
+        val h = bottom - top
+        return listOf(
+            cx to cy,
+            left + w / 4 to cy,
+            right - w / 4 to cy,
+            cx to top + h / 4,
+            cx to bottom - h / 4
+        )
+    }
+
+    /** Сколько попыток касания делаем, прежде чем признать, что кнопка не жмётся. */
+    const val MAX_TOUCH_TRIES = 3
 
     /** Не пора ли остановиться. */
     fun withinLimits(actions: Int, elapsedMs: Long): Boolean =

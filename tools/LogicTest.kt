@@ -2159,6 +2159,31 @@ fun main() {
         check("подсказка про координаты", true, TapParse.hint().contains("300 800"))
     }
 
+    println("== Кнопка «Номер»: касание по точкам внутри кнопки ==")
+    run {
+        // Кнопка 400x200 в точке (400, 1000). Попытки идут по её точкам,
+        // чтобы промах по центру не значил «не нажимается».
+        val pts = FarePilot.touchPoints(400, 1000, 800, 1200)
+        check("точек пять", 5, pts.size)
+        check("первая — центр", 600 to 1100, pts[0])
+        check("вторая — левее центра", 500 to 1100, pts[1])
+        check("третья — правее центра", 700 to 1100, pts[2])
+        check("четвёртая — выше центра", 600 to 1050, pts[3])
+        check("пятая — ниже центра", 600 to 1150, pts[4])
+        check("все точки внутри кнопки", true, pts.all { it.first in 400..800 && it.second in 1000..1200 })
+        check("пустой прямоугольник — нет точек", 0, FarePilot.touchPoints(10, 10, 10, 200).size)
+        check("перевёрнутый прямоугольник — нет точек", 0, FarePilot.touchPoints(500, 500, 100, 100).size)
+        check("попыток не больше трёх", 3, FarePilot.MAX_TOUCH_TRIES)
+        // «Номер» виден в дереве — план говорит нажимать именно его
+        val scanner = FarePilot.Screen(listOf("QR", "Bluetooth", "NFC", "Номер"), false, false)
+        check("план: жать «Номер»", FarePilot.Step.OPEN_NUMBER,
+            FarePilot.plan(FarePilot.Stage.FIND_NUMBER, scanner))
+        // кнопка «Номер» появилась, но поле ещё не открылось — стадию не двигаем
+        check("номер в дереве без поля — снова OPEN_NUMBER", FarePilot.Step.OPEN_NUMBER,
+            FarePilot.plan(FarePilot.Stage.FILL, FarePilot.Screen(listOf("Номер"), false, false)))
+        check("денежную кнопку не жмём", false, FarePilot.canClick("Оплатить", "Оплата"))
+    }
+
     println("")
     println("пройдено: $passed, провалено: $failed")
     if (failed > 0) kotlin.system.exitProcess(1)

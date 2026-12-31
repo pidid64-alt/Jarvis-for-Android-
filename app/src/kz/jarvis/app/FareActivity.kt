@@ -251,7 +251,45 @@ class FareActivity : Activity() {
             a11yRow.addView(a11yBtn)
             page.addView(a11yRow)
         }
+        if (handsOn) {
+            val tapRow = Ui.buttonRow(this)
+            val tapBtn = Ui.button(this, "Проверить касание")
+            tapBtn.setOnClickListener { testTouch() }
+            tapRow.addView(tapBtn)
+            page.addView(tapRow)
+        }
         page.addView(stepsCard)
+    }
+
+    /**
+     * Проверка «руки слушаются»: настоящее касание по этому же окну.
+     *
+     * Жмём по шапке нашего экрана — там нет ни кнопок, ни денег, поэтому
+     * проверка безопасна. В журнал и на экран попадает ответ системы: так
+     * видно, работает ли касание вообще, без чужих приложений и догадок.
+     */
+    private fun testTouch() {
+        if (!AutoSend.enabled(this)) {
+            Ui.toast(this, "Служба «Джарвис — автоотправка» выключена — касание невозможно.")
+            return
+        }
+        val (w, h) = Hands.size()
+        val x = w / 2
+        val y = (h * 0.12f).toInt()
+        setState("проверяю касание в ($x, $y)…")
+        Thread {
+            val ok = Hands.tap(x, y, 60)
+            val report = Hands.lastReport.ifBlank { if (ok) "отправлено" else "не принято" }
+            AutoLog.add(applicationContext, "руки: проверка касания ($x, $y) — $report")
+            ui {
+                setState(if (ok) "касание работает" else "касание не прошло")
+                Ui.toast(
+                    this,
+                    if (ok) "Касание выполнено: $report. Экран $w×$h."
+                    else "Касание не прошло: $report. Экран $w×$h. Проверьте, что служба включена."
+                )
+            }
+        }.start()
     }
 
     /**

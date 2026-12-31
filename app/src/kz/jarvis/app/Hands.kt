@@ -98,28 +98,40 @@ object Hands {
                 lastReport = "касание ($cx, $cy) отменено системой"
             }
         }
+        // dispatchGesture отказывает, если предыдущий жест ещё идёт (наш же
+        // свайп или нажатие в другом месте). Раньше этот отказ терялся и
+        // нажатие «не происходило». Теперь — три попытки с паузой.
         var ok = false
-        val run = {
-            ok = try {
-                s.dispatchGesture(gesture, callback, null)
-            } catch (e: Throwable) {
-                lastReport = "жест не отправился: ${e.message?.take(50)}"
-                false
+        var attempts = 0
+        while (attempts < 3 && !ok) {
+            attempts++
+            val run = {
+                try {
+                    s.dispatchGesture(gesture, callback, null)
+                } catch (e: Throwable) {
+                    lastReport = "жест не отправился: ${e.message?.take(50)}"
+                    false
+                }
             }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            run()
-        } else {
-            // dispatchGesture спокойнее, когда его зовут с главного потока
-            val done = CountDownLatch(1)
-            Handler(Looper.getMainLooper()).post {
+            ok = if (Looper.myLooper() == Looper.getMainLooper()) {
                 run()
-                done.countDown()
+            } else {
+                // dispatchGesture спокойнее, когда его зовут с главного потока
+                var res = false
+                val done = CountDownLatch(1)
+                Handler(Looper.getMainLooper()).post {
+                    res = run()
+                    done.countDown()
+                }
+                done.await(900, TimeUnit.MILLISECONDS)
+                res
             }
-            done.await(900, TimeUnit.MILLISECONDS)
+            if (!ok) {
+                try { Thread.sleep(160) } catch (e: InterruptedException) { }
+            }
         }
-        if (!ok && lastReport.isEmpty()) lastReport = "система не приняла жест"
-        if (ok && lastReport.isEmpty()) lastReport = "касание ($cx, $cy) отправлено"
+        if (!ok) lastReport = "система не приняла жест ($attempts попытки)"
+        else if (lastReport.isEmpty()) lastReport = "касание ($cx, $cy) отправлено"
         return ok
     }
 
