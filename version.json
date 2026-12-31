@@ -1,8 +1,8 @@
 {
-  "version": "3.6.7",
-  "name": "Джарвис 3.6.7",
-  "notes": "3.6.7: касание по координатам работает — жест больше не нулевой длины; «нажми 300 800», «нажми 40% 70%», «нажми в центре», честный ответ и журнал",
-  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.7.apk",
+  "version": "3.6.8",
+  "name": "Джарвис 3.6.8",
+  "notes": "3.6.8: «Номер» в оплате нажимается настоящим касанием — центр и четверти кнопки, три попытки, проверка реакции экрана; кнопка «Проверить касание» в оплате",
+  "apk": "https://raw.githubusercontent.com/pidid64-alt/Jarvis-for-Android-/main/releases/Jarvis-v3.6.8.apk",
   "size": 2644894,
   "page": "https://github.com/pidid64-alt/Jarvis-for-Android-/releases"
 }

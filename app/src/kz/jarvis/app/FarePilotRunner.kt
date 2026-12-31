@@ -221,19 +221,11 @@ object FarePilotRunner {
                         retry(service)
                     }
                 } else if (stage == FarePilot.Stage.FILL && numberRect != null &&
-                    !numberGestureRetried && waited > 1_500
+                    waited > 1_500
                 ) {
-                    // «Номер» нажался «программно», но Avtobys его не услышал —
-                    // жмём ещё раз настоящим касанием по тому же месту.
-                    numberGestureRetried = true
-                    val r = numberRect!!
-                    log(service, "повторяю «Номер» настоящим касанием (${r.centerX()}, ${r.centerY()})")
-                    if (tap(service, r.centerX(), r.centerY())) {
-                        actions++
-                        nextAt = SystemClock.elapsedRealtime() + FarePilot.STEP_DELAY_MS * 2
-                    } else {
-                        retry(service)
-                    }
+                    // «Номер» нажали, а поля нет: жмём ещё раз настоящим
+                    // касанием — соседней точкой той же кнопки.
+                    repeatNumberTouch(service)
                 } else if (stage == FarePilot.Stage.FIND_NUMBER && waited > 1_800 &&
                     !chipGridTapped
                 ) {
@@ -424,8 +416,9 @@ object FarePilotRunner {
         // одно и то же не жмём второй раз: именно так Джарвис крутил одну
         // синюю кнопку, когда не находил «Номер»
         val times = clicked[target] ?: 0
-        if (times >= 1) {
-            log(service, "«$target» уже нажимал — второй раз не жму")
+        if (times >= FarePilot.MAX_TOUCH_TRIES) {
+            log(service, "«$target» нажимал $times раза — больше не жму")
+            giveUp(service, "кнопка «$target» не отвечает")
             return true
         }
         if (target == "Номер") {
@@ -435,18 +428,80 @@ object FarePilotRunner {
             } catch (e: Throwable) { }
             if (r.width() > 0 && r.height() > 0) numberRect = r
         }
-        if (click(service, node)) {
+        // Настоящее касание, а не ACTION_CLICK: у нарисованных кнопок Avtobys
+        // программное нажатие возвращает «получилось», но приложение его не
+        // слышит — именно поэтому «Номер» не нажимался.
+        val rect = android.graphics.Rect()
+        try { node.getBoundsInScreen(rect) } catch (e: Throwable) { }
+        if (target == "Номер" && rect.width() > 0 && rect.height() > 0) numberRect = rect
+        val ok = if (rect.width() > 0 && rect.height() > 0) {
+            touchInside(service, rect, times, target)
+        } else {
+            // границ нет — остаётся программное нажатие
+            click(service, node)
+        }
+        if (ok) {
+            // Считаем попытки, а не успех: если приложение не отреагировало,
+            // следующий такт нажмёт соседнюю точку той же кнопки.
             clicked[target] = times + 1
             actions++
-            stage = FarePilot.after(if (target == "Номер") FarePilot.Step.OPEN_NUMBER else FarePilot.Step.OPEN_PAYMENT)
-            stageAt = SystemClock.elapsedRealtime()
-            lastActionAt = stageAt
+            lastActionAt = SystemClock.elapsedRealtime()
+            stageAt = lastActionAt
+            // Стадию вперёд не двигаем: её сдвинет план, когда на экране
+            // действительно появится поле ввода. Иначе «Номер» считался
+            // нажатым, хотя экран не изменился.
+            if (target == "Оплата") stage = FarePilot.Stage.FIND_NUMBER
             nextAt = lastActionAt + FarePilot.STEP_DELAY_MS * 2
-            log(service, "нажал «$target» (видел: ${label?.take(20)}), стадия $stage")
+            log(
+                service,
+                "нажал «$target» касанием, попытка ${times + 1} " +
+                    "(видел: ${label?.take(20)}), ${Hands.lastReport}"
+            )
             return true
         }
-        log(service, "«$target» не нажался")
+        log(service, "«$target» не нажался: ${Hands.lastReport}")
         return false
+    }
+
+    /**
+     * Касание внутри кнопки: точка зависит от номера попытки.
+     *
+     * Центр, затем четверти — всё внутри прямоугольника самой кнопки.
+     */
+    private fun touchInside(
+        service: AccessibilityService,
+        rect: android.graphics.Rect,
+        attempt: Int,
+        target: String
+    ): Boolean {
+        val pts = FarePilot.touchPoints(rect.left, rect.top, rect.right, rect.bottom)
+        if (pts.isEmpty()) return false
+        val p = pts[attempt % pts.size]
+        log(
+            service,
+            "касание «$target» в (${p.first}, ${p.second}), попытка ${attempt + 1} " +
+                "из ${FarePilot.MAX_TOUCH_TRIES}"
+        )
+        return tap(service, p.first, p.second)
+    }
+
+    /** Ещё одно касание «Номер», когда экран не отреагировал на первое. */
+    private fun repeatNumberTouch(service: AccessibilityService) {
+        val r = numberRect ?: return
+        val times = clicked["Номер"] ?: 0
+        if (times >= FarePilot.MAX_TOUCH_TRIES) {
+            giveUp(service, "кнопка «Номер» не отвечает на касание")
+            return
+        }
+        log(service, "экран не отреагировал на «Номер» — касаюсь соседней точки той же кнопки")
+        if (touchInside(service, r, times, "Номер")) {
+            clicked["Номер"] = times + 1
+            actions++
+            stageAt = SystemClock.elapsedRealtime()
+            nextAt = stageAt + FarePilot.STEP_DELAY_MS * 2
+        } else {
+            retry(service)
+        }
     }
 
     /**
@@ -459,7 +514,8 @@ object FarePilotRunner {
      * разрешении и плотности экрана.
      */
     private fun tapNumberByLayout(service: AccessibilityService, nodes: List<AccessibilityNodeInfo>) {
-        if (clicked["Номер"] != null) {
+        val tries = clicked["Номер"] ?: 0
+        if (tries >= FarePilot.MAX_TOUCH_TRIES) {
             giveUp(service, "кнопка «Номер» не находится")
             return
         }
@@ -506,15 +562,26 @@ object FarePilotRunner {
                 return
             }
         }
-        log(service, "жму «Номер» по расположению: ($targetX, $targetY), qr=$qr bt=$bt nfc=$nfc")
-        if (tap(service, targetX, targetY)) {
-            clicked["Номер"] = 1
+        // Попытки идут по точкам вокруг вычисленного центра: кнопка та же,
+        // но промах по краю больше не значит «не нажимается».
+        val pts = FarePilot.touchPoints(targetX - 60, targetY - 40, targetX + 60, targetY + 40)
+        val p = pts.getOrNull(tries % (pts.size.coerceAtLeast(1)))
+            ?: (targetX to targetY)
+        log(
+            service,
+            "жму «Номер» по расположению: (${p.first}, ${p.second}), попытка ${tries + 1}, " +
+                "qr=$qr bt=$bt nfc=$nfc"
+        )
+        if (tap(service, p.first, p.second)) {
+            clicked["Номер"] = tries + 1
             actions++
-            stage = FarePilot.Stage.FILL
+            numberRect = android.graphics.Rect(
+                targetX - 120, targetY - 80, targetX + 120, targetY + 80
+            )
             stageAt = SystemClock.elapsedRealtime()
             nextAt = stageAt + FarePilot.STEP_DELAY_MS * 3
         } else {
-            log(service, "нажатие по координатам не вышло")
+            log(service, "нажатие по координатам не вышло: ${Hands.lastReport}")
             retry(service)
         }
     }
