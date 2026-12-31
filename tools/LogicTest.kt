@@ -23,6 +23,7 @@ import kz.jarvis.app.NetUpnp
 import kz.jarvis.app.NetTunnel
 import kz.jarvis.app.VoiceNote
 import kz.jarvis.app.NetStream
+import kz.jarvis.app.TapParse
 import kz.jarvis.app.CrashText
 import kz.jarvis.app.LanScan
 import kz.jarvis.app.LifeCalc
@@ -2121,6 +2122,41 @@ fun main() {
         check("размер в подтверждении", "15360", ackBack?.field(NetProtocol.Field.SIZE))
         check("подтверждение ссылается на голосовое", "a-42",
             ackBack?.field(NetProtocol.Field.VID))
+    }
+
+    println("== Касание по координатам: «нажми 300 800» ==")
+    run {
+        val a = TapParse.parse("нажми 300 800")
+        check("координаты разобраны", 300, a?.x)
+        check("вторая координата", 800, a?.y)
+        check("это пиксели, а не доли", false, a?.relative)
+        check("описание точки", true, a?.describe()?.contains("300") ?: false)
+
+        check("с запятой", 300, TapParse.parse("нажми по координатам 300, 800")?.x)
+        check("через «на»", 800, TapParse.parse("тапни 300 на 800")?.y)
+        check("через x", 800, TapParse.parse("нажми 300x800")?.y)
+        check("лишние слова не мешают", 54, TapParse.parse("Джарвис, нажми пожалуйста 54 67")?.x)
+        check("верхний регистр", 120, TapParse.parse("НАЖМИ 120 340")?.x)
+
+        val pct = TapParse.parse("нажми 40% 70%")
+        check("доли экрана", true, pct?.relative)
+        check("доля по ширине", true, kotlin.math.abs((pct?.fx ?: 0.0) - 0.4) < 0.001)
+        check("доля по высоте", true, kotlin.math.abs((pct?.fy ?: 0.0) - 0.7) < 0.001)
+        check("процентами словами", true, TapParse.parse("нажми 50 процентов 80 процентов")?.relative)
+
+        val center = TapParse.parse("нажми в центре")
+        check("центр экрана", 0.5, center?.fx)
+        check("центр по высоте", 0.5, center?.fy)
+        val br = TapParse.parse("нажми справа внизу")
+        check("справа внизу по ширине", 0.85, br?.fx)
+        check("справа внизу по высоте", 0.85, br?.fy)
+
+        check("без глагола — не команда", null, TapParse.parse("300 800"))
+        check("просто болтовня", null, TapParse.parse("что такое нажатие"))
+        check("одно число — не точка", null, TapParse.parse("нажми 300"))
+        check("слишком далеко — отказ", null, TapParse.parse("нажми 99999 800"))
+        check("пустая строка", null, TapParse.parse(""))
+        check("подсказка про координаты", true, TapParse.hint().contains("300 800"))
     }
 
     println("")

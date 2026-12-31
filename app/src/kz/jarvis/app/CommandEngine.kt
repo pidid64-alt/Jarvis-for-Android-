@@ -138,6 +138,9 @@ object CommandEngine {
         // ---------- окна: «закрой это», «назад», «сверни» ----------
         window(ctx, s)?.let { return it }
 
+        // ---------- касание по координатам: «нажми 300 800» ----------
+        tapCommand(ctx, s)?.let { return it }
+
         // ---------- «что такое X»: тихо уточнить, не объявляя поиск ----------
         know(ctx, s)?.let { return it }
 
@@ -394,6 +397,7 @@ object CommandEngine {
             • «глобальная сеть», «открой порт на роутере» — подключение из интернета
             • «через туннель», «tailscale» — сеть без проброса порта (роутер не трогаем)
             • «созвон со вторым джарвисом», «покажи экран второму» — видно экран и слышно голос
+            • «нажми 300 800», «нажми 40% 70%», «нажми в центре» — касание в точке экрана
             • «на втором телефоне включи фонарик», «по сети будильник на 7:30»
             • «скажи всем джарвисам …», «ответь второму джарвису …», «что нового в сети»
             • «найди телефон», «включи фонарик на втором джарвисе», «что у второго по плану»
@@ -537,6 +541,50 @@ object CommandEngine {
             )
         }
         return Outcome(WindowCmd.reply(kind))
+    }
+
+    /**
+     * «Нажми 300 800» — касание в точке экрана.
+     *
+     * Нужно там, где текст кнопки недоступен (картинки, чужие приложения,
+     * кассы, оплата). Жест делает [Hands] через службу спец. возможностей;
+     * без неё Android не даёт касаться чужих окон, и мы говорим это прямо.
+     */
+    private fun tapCommand(ctx: Context, s: String): Outcome? {
+        val tap = try { TapParse.parse(s) } catch (e: Throwable) { null } ?: return null
+        val enabled = try { Hands.enabled(ctx) } catch (e: Throwable) { false }
+        val connected = try { Hands.connected() } catch (e: Throwable) { false }
+        if (!enabled && !connected) {
+            val settings = try { AutoSend.openSettings(ctx) } catch (e: Throwable) { null }
+            return Outcome(
+                "Чтобы нажимать по координатам, включите «Джарвис — автоотправка» в " +
+                    "специальных возможностях, сэр: без этого Android не даёт касаться чужих окон.",
+                settings,
+                endDialog = true
+            )
+        }
+        val ok = try {
+            if (tap.relative) {
+                Hands.tapFraction(tap.fx ?: 0.5, tap.fy ?: 0.5, tap.durationMs)
+            } else {
+                Hands.tap(tap.x ?: 0, tap.y ?: 0, tap.durationMs)
+            }
+        } catch (e: Throwable) {
+            false
+        }
+        val report = Hands.lastReport.ifBlank { if (ok) "отправлено" else "не принято" }
+        AutoLog.add(ctx, "руки: нажатие ${tap.describe()} — $report")
+        val size = try { Hands.size() } catch (e: Throwable) { 0 to 0 }
+        return Outcome(
+            if (ok) {
+                "Нажал ${tap.describe()}, сэр. (${report})"
+            } else {
+                "Не смог нажать ${tap.describe()}, сэр: $report. Экран ${size.first}×${size.second} — " +
+                    "если служба только включилась, повторите через секунду."
+            },
+            launch = if (ok) null else try { AutoSend.openSettings(ctx) } catch (e: Throwable) { null },
+            endDialog = true
+        )
     }
 
     /**

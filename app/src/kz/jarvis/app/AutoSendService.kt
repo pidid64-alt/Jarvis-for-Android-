@@ -314,25 +314,9 @@ class AutoSendService : AccessibilityService() {
             return false
         }
         if (rect.width() <= 0 || rect.height() <= 0) return false
-        // настоящее касание: так WhatsApp отвечает на нажатие иконки
-        return try {
-            val path = android.graphics.Path().apply {
-                moveTo(rect.centerX().toFloat(), rect.centerY().toFloat())
-            }
-            dispatchGesture(
-                android.accessibilityservice.GestureDescription.Builder()
-                    .addStroke(
-                        android.accessibilityservice.GestureDescription.StrokeDescription(
-                            path, 0, 90
-                        )
-                    )
-                    .build(),
-                null, null
-            )
-            true
-        } catch (e: Throwable) {
-            false
-        }
+        // настоящее касание: так WhatsApp отвечает нажатие иконки.
+        // Через Hands: путь в один пиксель, иначе Android жест не выполняет.
+        return Hands.tap(rect.centerX(), rect.centerY(), 90)
     }
 
     /** Что служба говорит голосом Джарвиса. */
